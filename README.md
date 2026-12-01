@@ -441,6 +441,35 @@ login runs through the MFA and framework code unchanged, with the same extension
 enable it, the lockout follows `lock_out_after_incorrect_logins` again. If you doubled that value to
 compensate, set it back.
 
+### 7. Remember a device for 30 days (optional, opt-in)
+
+Members who log in to the CMS every day can skip the second factor on a browser they trust. It is off
+by default. Enable it in your project's YAML:
+
+```yaml
+Restruct\MFABundle\Model\TrustedDevice:
+  enabled: true
+  # lifetime_days: 30
+```
+
+Once enabled, the login form shows an unticked "Remember this device for 30 days" checkbox. A member
+who ticks it and then passes the MFA check is not asked for the second factor from that browser
+until the period ends. The period is counted from that check. Using the device does not extend it.
+
+- The browser gets an httpOnly cookie that holds a random token. The database stores only a hash of
+  it, so the cookie is useless without its row, and reading the database yields no usable cookie.
+- A device row belongs to one member. Another member's login from the same browser still asks for
+  the second factor.
+- A member sees their trusted devices in their profile and can delete one. So can an administrator
+  with "Administer MFA methods" on that member's record. The next login from that browser asks again.
+- A password change, including a reset by email link, deletes all of the member's devices.
+- A member who has not registered a method yet is never skipped.
+
+`silverstripe/mfa` has no hook before it decides to ask for MFA, so this replaces
+`SilverStripe\MFA\Service\EnforcementManager` through the Injector. While the feature is off, the
+replacement behaves like upstream's class. A project that replaces the same class must extend
+`Restruct\MFABundle\Service\EnforcementManager` to keep the feature.
+
 ## Configuration Reference
 
 ### Bundle settings
@@ -454,6 +483,9 @@ compensate, set it back.
 | `TOTPConfigExtension` | `algorithm` | sha1 | Hash algorithm (sha1/sha256/sha512) |
 | `TOTPConfigExtension` | `environment_label` | null (automatic) | Label added to the issuer: null = `DEV`/`TEST` on dev/test only, string = always, false = never. Overridden by `SS_MFA_TOTP_ENVIRONMENT_LABEL` (empty or `false` = off) |
 | `TOTPConfigExtension` | `environment_label_format` | `'%s (%s)'` | `sprintf()` format: issuer, label |
+| `TrustedDevice` | `enabled` | false | Show the "remember this device" checkbox and skip MFA on a trusted browser |
+| `TrustedDevice` | `lifetime_days` | 30 | Days a trusted browser skips MFA, from the check that trusted it |
+| `TrustedDevice` | `cookie_name` | `mfa_trusted_device` | Name of the httpOnly cookie |
 
 ### SilverStripe TOTP settings (set directly on SS classes)
 

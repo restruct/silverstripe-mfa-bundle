@@ -95,3 +95,13 @@ en:
       Contact the administrator. They can reset your MFA settings so you can set up again.
   Restruct\MFABundle\TOTP\RegisterHandler:
     SETTINGS_NOT_SUPPORTED: 'The authenticator app cannot be registered on this site right now. Please contact an administrator.'
+  Restruct\MFABundle\Model\TrustedDevice:
+    LABEL: 'Device'
+    CREATED: 'Trusted since'
+    LAST_USED: 'Last used'
+    EXPIRES: 'Expires'
+  Restruct\MFABundle\Extensions\TrustedDeviceLoginFormExtension:
+    TRUST_DEVICE: 'Remember this device for {days} days'
+  Restruct\MFABundle\Extensions\TrustedDeviceMemberExtension:
+    TRUSTED_DEVICES: 'Devices that skip the MFA check'
+    TRUSTED_DEVICES_DESC: 'Delete a device to ask for the second factor again at its next login. A password change removes them all.'

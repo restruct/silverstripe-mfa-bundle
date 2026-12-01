@@ -1,0 +1,35 @@
+# CMS members: upstream asks for MFA only from members with CMS access (EnforcementManager.requires_admin_access)
+SilverStripe\Security\Group:
+  editors:
+    Title: Editors
+    Code: trusted-device-editors
+
+SilverStripe\Security\Permission:
+  editors-cms:
+    Code: CMS_ACCESS_LeftAndMain
+    Group: =>SilverStripe\Security\Group.editors
+
+SilverStripe\MFA\Model\RegisteredMethod:
+  alice-totp:
+    MethodClassName: "SilverStripe\\TOTP\\Method"
+  bob-totp:
+    MethodClassName: "SilverStripe\\TOTP\\Method"
+  # upstream completes a login only for a member who also has the backup method (hasCompletedRegistration)
+  alice-backup:
+    MethodClassName: "SilverStripe\\MFA\\BackupCode\\Method"
+  bob-backup:
+    MethodClassName: "SilverStripe\\MFA\\BackupCode\\Method"
+
+SilverStripe\Security\Member:
+  alice:
+    Email: alice@example.com
+    Password: Original-Passw0rd-Alice
+    Groups: =>SilverStripe\Security\Group.editors
+    RegisteredMFAMethods: =>SilverStripe\MFA\Model\RegisteredMethod.alice-totp,=>SilverStripe\MFA\Model\RegisteredMethod.alice-backup
+    DefaultRegisteredMethodID: =>SilverStripe\MFA\Model\RegisteredMethod.alice-totp
+  bob:
+    Email: bob@example.com
+    Password: Original-Passw0rd-Bob
+    Groups: =>SilverStripe\Security\Group.editors
+    RegisteredMFAMethods: =>SilverStripe\MFA\Model\RegisteredMethod.bob-totp,=>SilverStripe\MFA\Model\RegisteredMethod.bob-backup
+    DefaultRegisteredMethodID: =>SilverStripe\MFA\Model\RegisteredMethod.bob-totp

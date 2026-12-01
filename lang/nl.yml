@@ -95,3 +95,13 @@ nl:
       Neem contact op met de beheerder. Zij kunnen je MFA-instellingen resetten zodat je opnieuw kunt instellen.
   Restruct\MFABundle\TOTP\RegisterHandler:
     SETTINGS_NOT_SUPPORTED: 'De authenticator-app kan op deze site nu niet worden geregistreerd. Neem contact op met een beheerder.'
+  Restruct\MFABundle\Model\TrustedDevice:
+    LABEL: 'Apparaat'
+    CREATED: 'Vertrouwd sinds'
+    LAST_USED: 'Laatst gebruikt'
+    EXPIRES: 'Verloopt'
+  Restruct\MFABundle\Extensions\TrustedDeviceLoginFormExtension:
+    TRUST_DEVICE: 'Dit apparaat {days} dagen onthouden'
+  Restruct\MFABundle\Extensions\TrustedDeviceMemberExtension:
+    TRUSTED_DEVICES: 'Apparaten zonder tweede stap'
+    TRUSTED_DEVICES_DESC: 'Verwijder een apparaat om bij de volgende login weer om de tweede stap te vragen. Een nieuw wachtwoord verwijdert ze allemaal.'

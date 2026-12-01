@@ -34,6 +34,11 @@ SilverStripe\Core\Injector\Injector:
   # with ::create(), so the replacement reaches every reset.
   SilverStripe\MFA\Authenticator\ChangePasswordHandler:
     class: Restruct\MFABundle\Authenticator\ChangePasswordHandler
+  # Trusted devices (opt-in, TrustedDevice.enabled): skip the MFA step on a browser the member trusted.
+  # Upstream's doLogin() has no hook before it asks shouldRedirectToMFA(); while the feature is off this
+  # replacement behaves as upstream's class. See the README.
+  SilverStripe\MFA\Service\EnforcementManager:
+    class: Restruct\MFABundle\Service\EnforcementManager
 
 # WebAuthn: Allow both platform authenticators (Touch ID, Windows Hello)
 # and cross-platform authenticators (USB security keys)
@@ -47,6 +52,9 @@ SilverStripe\WebAuthn\RegisterHandler:
 # SS default: https://userhelp.silverstripe.org/en/5/optional_features/multi-factor_authentication/
 SilverStripe\MFA\Authenticator\LoginHandler:
   user_help_link: '/mfa-help/'
+  extensions:
+    # Trusted devices: trusts the browser after a passed MFA check when the login form checkbox was ticked
+    - Restruct\MFABundle\Extensions\TrustedDeviceLoginHandlerExtension
 
 # SS default: https://userhelp.silverstripe.org/en/5/optional_features/multi-factor_authentication/user_manual/regaining_access/
 SilverStripe\MFA\BackupCode\RegisterHandler:
@@ -63,6 +71,13 @@ SilverStripe\SiteConfig\SiteConfig:
 SilverStripe\Security\Member:
   extensions:
     - Restruct\MFABundle\Extensions\MemberMFAAdminExtension
+    # Trusted devices: the member's list with revoke, and revoke-all on a password change
+    - Restruct\MFABundle\Extensions\TrustedDeviceMemberExtension
+
+# Trusted devices: the opt-in "remember this device" checkbox (only while TrustedDevice.enabled)
+SilverStripe\Security\MemberAuthenticator\MemberLoginForm:
+  extensions:
+    - Restruct\MFABundle\Extensions\TrustedDeviceLoginFormExtension
 
 # Add summary fields for RegisteredMethod GridField display
 SilverStripe\MFA\Model\RegisteredMethod:
