@@ -118,12 +118,6 @@ class SiteConfigMFAExtension extends Extension
             # heading behind over an empty group, so remove the group itself (and with it the fields).
             $required = $fields->dataFieldByName('MFARequired');
             $group = $required ? $required->getContainerFieldList()?->getContainerField() : null;
-            // if ($group instanceof CompositeField) {
-            //     # An unnamed CompositeField derives its name from its children, so that name
-            //     # changes as they are removed. Pin one, and remove the group FIRST.
-            //     $group->setName('MFASettingsGroup');
-            //     array_unshift($names, 'MFASettingsGroup');
-            // }
 
             # Remove the two fields first, then the group only if that left it empty. Removing the
             # group outright would also drop any field other code added to it, and a Tab is a

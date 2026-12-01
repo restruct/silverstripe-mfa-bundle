@@ -75,8 +75,6 @@ class MemberMFAAdminExtension extends Extension
         # (SilverStripe\MFA\Extension\MemberExtension::updateCMSFields); looking it up by its class
         # name never matched, so the grid always fell through to the end of the tab. (With the
         # bundle then running before upstream, "the end" was above MFASettings, not below it.)
-        // if ($fields->fieldByName('Root.Main.RegisteredMFAMethodListField')) {
-        //     $fields->insertAfter('RegisteredMFAMethodListField', $gridField);
         if ($fields->fieldByName('Root.Main.MFASettings')) {
             $fields->insertAfter('MFASettings', $gridField);
         } else {
