@@ -10,7 +10,7 @@
   - The cookie carries a random token; only its hash is stored, bound to one member.
   - Members see and delete their devices in their profile; MFA administrators can do the same on a
     member's record.
-  - A password change deletes all of them.
+  - A password change deletes all of them, also one an administrator sets in the member's CMS form.
   - `SilverStripe\MFA\Service\EnforcementManager` is replaced through the Injector. It behaves as
     upstream's class while the feature is off.
 

@@ -126,6 +126,21 @@ class TrustedDeviceTest extends FunctionalTest
         $this->assertSame(0, Member::get()->byID($alice->ID)->MFATrustedDevices()->count());
     }
 
+    /** an administrator setting the password in the member's CMS form (a plain write, no changePassword()) */
+    public function testAPasswordSetOnTheRecordRevokesEveryDevice(): void
+    {
+        $alice = $this->trustAliceBrowser();
+        $alice->FirstName = 'Alice';
+        $alice->write();
+        $this->assertSame(1, Member::get()->byID($alice->ID)->MFATrustedDevices()->count(), 'control: another field keeps them');
+
+        $alice->Password = 'Set-By-Admin-1234';
+        $alice->write();
+
+        $this->assertSame(0, Member::get()->byID($alice->ID)->MFATrustedDevices()->count());
+        $this->assertFalse($this->logIn('alice@example.com', false, 'Set-By-Admin-1234'), 'the next login asks again');
+    }
+
     public function testATamperedOrForeignCookieAsksAgain(): void
     {
         $this->trustAliceBrowser();

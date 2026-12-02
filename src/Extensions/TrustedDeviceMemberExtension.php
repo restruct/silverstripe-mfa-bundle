@@ -38,6 +38,27 @@ class TrustedDeviceMemberExtension extends Extension
         if ($valid instanceof ValidationResult && !$valid->isValid()) {
             return;
         }
+//        foreach ($this->getOwner()->MFATrustedDevices() as $device) {
+//            $device->delete();
+//        }
+        $this->revokeAll();
+    }
+
+    /**
+     * The same for a password set without changePassword(): an administrator typing a new password in the
+     * member's CMS form only writes the record, and onAfterChangePassword() never fires (VERIFY, pre-push).
+     * isChanged() still holds here; DataObject::write() resets it after onAfterWrite(), as Member's own
+     * password logging relies on.
+     */
+    public function onAfterWrite(): void
+    {
+        if ($this->getOwner()->isChanged('Password')) {
+            $this->revokeAll();
+        }
+    }
+
+    private function revokeAll(): void
+    {
         foreach ($this->getOwner()->MFATrustedDevices() as $device) {
             $device->delete();
         }

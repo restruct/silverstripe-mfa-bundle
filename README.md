@@ -462,7 +462,8 @@ until the period ends. The period is counted from that check. Using the device d
   the second factor.
 - A member sees their trusted devices in their profile and can delete one. So can an administrator
   with "Administer MFA methods" on that member's record. The next login from that browser asks again.
-- A password change, including a reset by email link, deletes all of the member's devices.
+- A password change deletes all of the member's devices: by the member, by a reset link, or set by an
+  administrator in the member's CMS form.
 - A member who has not registered a method yet is never skipped.
 
 `silverstripe/mfa` has no hook before it decides to ask for MFA, so this replaces
