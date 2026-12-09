@@ -19,8 +19,12 @@ jobs:
           # One job per supported Silverstripe major, at the oldest and newest PHP that major is
           # used with here. The module's composer.json is the source of truth for the supported
           # range; this matrix must follow it.
+          # SS5 starts at PHP 8.2, not the module's 8.1 floor: the webauthn-lib 5 fork of
+          # silverstripe/webauthn-authenticator (see "Build a host project") needs 8.2 on its CMS 5
+          # tag, and upstream's webauthn-lib 4 cannot be installed with advisory blocking on. The
+          # lint job still covers PHP 8.1.
           - silverstripe: '5'
-            php: '8.1'
+            php: '8.2'
             recipe: '^5'
             testing: '^3'
           - silverstripe: '5'
@@ -135,6 +139,18 @@ jobs:
             mv composer.tmp composer.json
             echo "SS5: restruct security forks + ss5-advisories feed added"
           fi
+          # Every leg: silverstripe/webauthn-authenticator (5.3.x and 6.0.x alike) requires
+          # web-auth/webauthn-lib ^4.4, and every 4.x release is under advisories fixed only in
+          # 5.3.13 and later, so with blocking on it cannot be installed from Packagist. Use the
+          # restruct webauthn-lib 5 fork (same package name, tags 5.3.3-p1 for CMS 5 and 6.0.1-p1
+          # for CMS 6), as the module README ("WebAuthn advisories") tells sites to: right after
+          # the path repository, and excluded from an SS5 Packagist entry. no-api as for the forks.
+          jq '.repositories |= (
+                [ .[0], { type: "vcs", url: "https://github.com/restruct/silverstripe-webauthn-authenticator",
+                          only: ["silverstripe/webauthn-authenticator"], "no-api": true } ]
+                + [ .[1:][] | if .exclude then .exclude += ["silverstripe/webauthn-authenticator"] else . end ]
+              )' composer.json > composer.tmp
+          mv composer.tmp composer.json
           composer update --no-interaction --no-progress
 
       - name: Configure the test suite
