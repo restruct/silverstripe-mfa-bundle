@@ -69,10 +69,11 @@ export async function freshVisitor(
 
 /**
  * The one uncaught error that is not counted, and only where it comes from: silverstripe/mfa's own
- * recovery-codes screen (client/dist/js/bundle.js, BackupCodes register component). When "Finish"
- * stores the codes it re-renders once with the codes already gone, and getFormattedCodes() calls
- * .map() on undefined. The flow carries on to "Multi-factor authentication is now set up"
- * regardless. Upstream code, seen on Silverstripe 5 and 6 (mfa 5 and 6, 2026-10-02); any other
+ * recovery-codes screen (client/dist/js/bundle.js, BackupCodes register component). After the first
+ * method's registration returns 201, that screen renders once with the first method's data, which
+ * has no codes yet, and getFormattedCodes() calls .map() on undefined (measured 2026-12-11; "Finish"
+ * itself throws nothing). React retries and the flow carries on to "Multi-factor authentication is
+ * now set up" regardless. Upstream code, seen on Silverstripe 5 and 6 (mfa 5 and 6, 2026-10-02); any other
  * uncaught error still fails the spec.
  */
 export function isKnownUpstreamError(err: Error): boolean {
