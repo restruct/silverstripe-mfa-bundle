@@ -46,5 +46,6 @@
     <% else %>
         <button type="button" class="btn btn-outline-primary passkey-list__add" hidden><%t Restruct\MFABundle\Passkey.ADD 'Add a passkey' %></button>
         <p class="passkey-list__message" data-passkey-message role="alert" hidden></p>
+        <% include Restruct\MFABundle\Passkey\BackupCodes %>
     <% end_if %>
 </div>

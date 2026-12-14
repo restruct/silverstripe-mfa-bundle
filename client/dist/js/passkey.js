@@ -4,7 +4,8 @@
 //   (PasskeyLoginFormExtension). Shown only when the browser supports passkeys; also offers saved
 //   passkeys in the email field's autofill (conditional mediation) where the browser can.
 // - [data-passkey-offer]: "Set up a passkey" on the offer after a password login
-//   (PasskeySecurityExtension::passkeyoffer()).
+//   (PasskeySecurityExtension::passkeyoffer()). When the passkey is the member's first method, the
+//   register answer carries recovery codes (backupCodes), shown here once before the page moves on.
 //
 // Plain script, no build step: these pages are rendered by login-forms without a JS framework, and the
 // bundle ships its assets as authored (client/dist holds them as is).
@@ -243,12 +244,101 @@
                 return post(block.dataset.registerUrl, block, {
                     Credential: JSON.stringify(credentialJSON(credential))
                 });
-            }).then(function () {
-                window.location.assign(block.dataset.backUrl || '/');
+            }).then(function (body) {
+                var next = function () {
+                    window.location.assign(block.dataset.backUrl || '/');
+                };
+                // Recovery codes with the first passkey (BackupCodeIssuer): shown before moving on, as the
+                // MFA flow shows them; "I have saved them" continues. Without codes, straight on as before.
+                var codes = block.parentNode && block.parentNode.querySelector('[data-passkey-codes]');
+                if (!codes || !showCodes(codes, body && body.backupCodes)) {
+                    next();
+                    return;
+                }
+                block.hidden = true;
+                // "Not now" would only snooze an offer that is done: out of the way
+                var form = block.closest('form');
+                var later = form && form.querySelector('.passkey-offer__later');
+                if (later) {
+                    // style, not the hidden attribute: a theme's .btn display rule would win over it
+                    later.style.display = 'none';
+                }
+                codes.querySelector('.passkey-codes__copy').addEventListener('click', function () {
+                    copyCodes(codes);
+                });
+                codes.querySelector('.passkey-codes__download').addEventListener('click', function () {
+                    downloadCodes(codes);
+                });
+                codes.querySelector('.passkey-codes__done').addEventListener('click', next);
             }).catch(function (error) {
                 showMessage(block, messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed));
                 button.disabled = false;
             });
+        });
+    }
+
+    // --- Recovery codes (with the first passkey) --------------------------------------------------
+
+    // Fill and show a [data-passkey-codes] panel; false (and nothing shown) when there are no codes.
+    // The codes are only ever in this answer: the panel is the one place they are shown.
+    function showCodes(panel, codes) {
+        if (!panel || !codes || !codes.length) {
+            return false;
+        }
+        var list = panel.querySelector('[data-passkey-codes-list]');
+        list.textContent = '';
+        codes.forEach(function (code) {
+            var item = document.createElement('li');
+            item.textContent = code;
+            list.appendChild(item);
+        });
+        panel.hidden = false;
+        panel.scrollIntoView({ block: 'nearest' });
+        return true;
+    }
+
+    // Empty and hide the panel again, so the codes are not left in the page
+    function hideCodes(panel) {
+        var list = panel.querySelector('[data-passkey-codes-list]');
+        if (list) {
+            list.textContent = '';
+        }
+        panel.hidden = true;
+    }
+
+    function codesText(panel) {
+        return Array.prototype.map.call(panel.querySelectorAll('[data-passkey-codes-list] li'), function (item) {
+            return item.textContent;
+        }).join('\n');
+    }
+
+    // "Download": the codes as a text file, one per line, made in the browser (never fetched again)
+    function downloadCodes(panel) {
+        var button = panel.querySelector('.passkey-codes__download');
+        var url = URL.createObjectURL(new Blob([codesText(panel) + '\n'], { type: 'text/plain' }));
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = (button && button.dataset.filename) || 'recovery-codes.txt';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    // "Copy codes": one per line. The clipboard API needs a secure context; where it is missing the
+    // button does nothing and the codes stay on screen to write down.
+    function copyCodes(panel) {
+        var button = panel.querySelector('.passkey-codes__copy');
+        var text = codesText(panel);
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+            return;
+        }
+        navigator.clipboard.writeText(text).then(function () {
+            if (button && button.dataset.msgCopied) {
+                button.textContent = button.dataset.msgCopied;
+            }
+        }, function () {
+            // Refused (no permission): the codes are still on screen
         });
     }
 
@@ -260,7 +350,11 @@
         credentialJSON: credentialJSON,
         post: post,
         messageFor: messageFor,
-        showMessage: showMessage
+        showMessage: showMessage,
+        showCodes: showCodes,
+        hideCodes: hideCodes,
+        copyCodes: copyCodes,
+        downloadCodes: downloadCodes
     };
 
     function init() {

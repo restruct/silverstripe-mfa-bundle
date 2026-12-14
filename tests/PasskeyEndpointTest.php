@@ -325,6 +325,19 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertStringContainsString('client/dist/js/passkey.js', $body);
     }
 
+    public function testOfferPageCarriesAnEmptyRecoveryCodesPanel()
+    {
+        # The codes exist in plain text only in the passkeyregister answer; the page has the empty panel
+        # passkey.js fills, never the codes themselves
+        $member = Member::create(['Email' => 'offercodes@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('data-passkey-codes ', $body);
+        $this->assertStringContainsString('Save your recovery codes', $body);
+        $this->assertMatchesRegularExpression('#<ul class="passkey-codes__list" data-passkey-codes-list>\s*</ul>#', $body);
+    }
+
     public function testLoginPageForASignedInMember()
     {
         $member = Member::create(['Email' => 'signedin@example.test', 'FirstName' => 'Signed']);

@@ -263,3 +263,137 @@ test('add, rename and remove a passkey in the CMS profile', async ({ browser, ba
     await expect(list.locator('tbody tr')).toHaveCount(0);
     await v.done();
 });
+
+// --- MFA for members without CMS access, and recovery codes with the first passkey (mic, 2026-12-14) ---
+
+/** Set up a passkey on the offer after a password login; returns the recovery codes it shows. */
+async function setUpPasskeyFromOffer(page: Page, email: string): Promise<string[]> {
+    await passwordLogin(page, email);
+    await expect(page).toHaveURL(/\/Security\/passkeyoffer/);
+    await page.getByRole('button', { name: 'Set up a passkey' }).click();
+    const panel = page.locator('.passkey-codes');
+    await expect(panel.getByText('Save your recovery codes')).toBeVisible();
+    const codes = (await panel.locator('li').allTextContents()).map((c) => c.trim());
+    await page.getByRole('button', { name: 'I have saved them' }).click();
+    await expect(page).not.toHaveURL(/passkeyoffer/);
+    return codes;
+}
+
+test('the first passkey from the offer comes with recovery codes, shown once', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await passwordLogin(v.page, 'mfab-passkey-6@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
+
+    // The codes, before the page moves on; "Not now" is gone (the offer is done)
+    const panel = v.page.locator('.passkey-codes');
+    await expect(panel.getByText('Save your recovery codes')).toBeVisible();
+    await expect(panel.locator('li')).toHaveCount(15);
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await expect(v.page.getByRole('button', { name: 'Not now' })).toBeHidden();
+    await expect(panel.getByRole('button', { name: 'Download' })).toBeVisible();
+    const first = (await panel.locator('li').first().textContent())!.trim();
+    await v.page.getByRole('button', { name: 'I have saved them' }).click();
+    await expect(v.page).not.toHaveURL(/passkeyoffer/);
+
+    // Shown once: the offer page again (still signed in) carries no codes
+    await v.page.goto('/Security/passkeyoffer');
+    await expect(v.page.locator('.passkey-codes li')).toHaveCount(0);
+    expect(await v.page.content()).not.toContain(first);
+    await v.done();
+});
+
+test('without CMS access, a password login now asks for the passkey', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com');
+
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await passwordLogin(v.page, 'mfab-passkey-7@example.com');
+    // The MFA step, not signed in yet; the passkey (the virtual authenticator) confirms it
+    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
+    const app = v.page.locator('#mfa-app');
+    await expect(app).toBeVisible();
+    await app.getByRole('button', { name: /activate it|Try again|Retry/ }).first().click();
+    await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
+    await v.page.goto('/Security/login');
+    await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
+    await v.done();
+});
+
+test('without CMS access, a recovery code also finishes the MFA step', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com');
+    expect(codes).toHaveLength(15);
+
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await passwordLogin(v.page, 'mfab-passkey-8@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
+    const app = v.page.locator('#mfa-app');
+    await app.getByRole('button', { name: 'More options' }).click();
+    await app.getByRole('button', { name: /recovery code/i }).click();
+    await app.getByLabel('Enter recovery code').fill(codes[0]);
+    await app.getByRole('button', { name: 'Next' }).click();
+    await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
+    await v.page.goto('/Security/login');
+    await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
+    await v.done();
+});
+
+test('a passkey without recovery codes (added on 1.11): the MFA step asks for it, then gives the codes', async ({ page, browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-9@example.com');
+    // As a member who added the passkey before 1.12: no recovery codes (fixture endpoint, admin session)
+    const dropped = await page.request.get('/admin/mfab-reset/dropcodes?email=' + encodeURIComponent('mfab-passkey-9@example.com'));
+    expect(await dropped.json()).toEqual({ removed: 1 });
+
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await passwordLogin(v.page, 'mfab-passkey-9@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
+    const app = v.page.locator('#mfa-app');
+    await app.getByRole('button', { name: /activate it|Try again|Retry/ }).first().click();
+    // Upstream's login app registers the missing recovery codes before it completes the login
+    await expect(app.getByRole('button', { name: 'Finish' })).toBeVisible();
+    await app.getByRole('button', { name: 'Finish' }).click();
+    await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
+    await v.page.goto('/Security/login');
+    await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
+    await v.done();
+});
+
+test('the first passkey in the CMS profile comes with recovery codes', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    v.page.on('dialog', (dialog) => dialog.accept());
+
+    await v.page.goto('/Security/login?BackURL=/admin');
+    await v.page.locator('input[name="Email"]').fill('admin');
+    await v.page.locator('input[name="Password"]').fill('admin');
+    await v.page.locator('[name="action_doLogin"]').click();
+    await v.page.getByRole('button', { name: 'Setup later' }).click();
+    await expect(v.page.locator('.cms-menu')).toBeVisible();
+    await ensureSudoMode(v.page);
+
+    await v.page.goto('/admin/myprofile');
+    const list = v.page.locator('.passkey-list');
+    await list.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(1);
+    const panel = list.locator('.passkey-codes');
+    await expect(panel.getByText('Save your recovery codes')).toBeVisible();
+    await expect(panel.locator('li')).toHaveCount(15);
+    await panel.getByRole('button', { name: 'I have saved them' }).click();
+    await expect(panel).toBeHidden();
+    await expect(panel.locator('li')).toHaveCount(0);
+
+    // Removing the passkey takes the codes with it (upstream removes the backup method with the last
+    // method), so later runs of the login setup still get "Setup later"
+    await list.getByRole('button', { name: 'Remove' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(0);
+    await v.done();
+});

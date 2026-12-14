@@ -85,11 +85,35 @@
                     });
                 }).then(function (body) {
                     list.render(body.passkeys);
+                    // Recovery codes with the member's first method (BackupCodeIssuer): shown once, here
+                    passkey.showCodes(list.find('.passkey-codes')[0], body.backupCodes);
                 }).catch(function (error) {
                     list.fail(error);
                 }).then(function () {
                     button.prop('disabled', false);
                 });
+            }
+        });
+
+        $('.passkey-list .passkey-codes__copy').entwine({
+            onclick: function (e) {
+                e.preventDefault();
+                window.MFABundlePasskey.copyCodes(this.closest('.passkey-codes')[0]);
+            }
+        });
+
+        $('.passkey-list .passkey-codes__download').entwine({
+            onclick: function (e) {
+                e.preventDefault();
+                window.MFABundlePasskey.downloadCodes(this.closest('.passkey-codes')[0]);
+            }
+        });
+
+        // "I have saved them": the codes leave the page
+        $('.passkey-list .passkey-codes__done').entwine({
+            onclick: function (e) {
+                e.preventDefault();
+                window.MFABundlePasskey.hideCodes(this.closest('.passkey-codes')[0]);
             }
         });
 
