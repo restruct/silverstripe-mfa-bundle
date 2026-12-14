@@ -44,6 +44,16 @@
     margin-top: 0.75rem;
 }
 
+/* The login card is as wide as its content (login-forms: width: auto), which its 330px fields set
+   (--sizing-content-width). The offer has no fields and a message can be long, so cap both at that width,
+   as login-forms does for its own .message */
+.passkey-offer__body,
+.passkey-offer .Actions,
+.passkey-login__message {
+    max-width: 330px;
+    max-width: var(--sizing-content-width);
+}
+
 .passkey-offer__later {
     width: 100%;
 }
