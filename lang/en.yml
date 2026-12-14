@@ -110,11 +110,12 @@ en:
   Restruct\MFABundle\Passkey:
     ADD: 'Add a passkey'
     ADDED: 'Added'
-    CANCELLED: 'Signing in with a passkey was cancelled.'
+    CANCELLED: 'Signing in with a passkey was cancelled. No passkey yet? Sign in with your email and password; you can set one up after that.'
     CONFIRM_REMOVE: 'Remove this passkey? You can no longer sign in with it.'
     LAST_USED: 'Last used'
     NAME: 'Name'
     NEVER_USED: 'Not yet'
+    NO_PASSKEY_YET: 'No passkey yet? Sign in with your password first; you can add one after that.'
     NONE: 'You have no passkeys yet. With a passkey you sign in with your fingerprint, face or device PIN, without a password or code.'
     OFFER_INTRO: 'Next time, sign in with your fingerprint, face or device PIN instead of your password and a code. Your passkey stays on your device or in your password manager.'
     OR_EMAIL_PASSWORD: 'Or use email and password'
@@ -129,6 +130,7 @@ en:
     VERIFY_TO_MANAGE: 'Verify your password to add or change passkeys.'
   Restruct\MFABundle\Passkey\PasskeyException:
     LOGIN_FAILED: 'That passkey could not be used to sign in. Try again, or use your email and password.'
+    NOT_VERIFIED: 'Your passkey app did not confirm it is you (fingerprint, face or PIN). Turn that on in the app, or sign in with email and password.'
     REGISTRATION_FAILED: 'The passkey could not be added. Please try again.'
     REMOVAL_REFUSED: 'This passkey is your only second step, which this site requires. Add another passkey or an authenticator app first.'
   Restruct\MFABundle\Passkey\PasskeyCredentials:

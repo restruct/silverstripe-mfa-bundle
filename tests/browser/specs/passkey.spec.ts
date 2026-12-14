@@ -125,6 +125,65 @@ test('without a passkey, the passkey button reports it and the password still wo
     await v.done();
 });
 
+test('no passkey yet: the help line, and cancelling the dialog says how to get one', async ({ browser, baseURL }) => {
+    // The browser's "use a saved passkey" dialog never tells the site there is none; closing it (here: the
+    // virtual authenticator holds no credential, so Chrome refuses as a closed dialog does) is the only signal
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await withoutAutofill(v.page);
+    await v.page.goto('/Security/login');
+    await expect(v.page.getByText('No passkey yet? Sign in with your password first; you can add one after that.')).toBeVisible();
+    await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'Signing in with a passkey was cancelled. No passkey yet? Sign in with your email and password; you can set one up after that.'
+    );
+    await v.done();
+});
+
+test('a passkey app that does not verify the person is told so, and does not sign in', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 400/]);
+    const cdp = await v.page.context().newCDPSession(v.page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: {
+            protocol: 'ctap2',
+            transport: 'internal',
+            hasResidentKey: true,
+            hasUserVerification: true,
+            isUserVerified: true,
+            automaticPresenceSimulation: true,
+        },
+    });
+    await passwordLogin(v.page, 'mfab-passkey-4@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
+    await expect(v.page).not.toHaveURL(/passkeyoffer/);
+
+    // Now as a password manager set to unlock without any check: it answers the sign-in itself and
+    // reports "user present" only. Chrome would refuse a required verification outright, so the page's
+    // request is relaxed the way such an extension (which takes over navigator.credentials) treats it.
+    await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+    await v.page.addInitScript(() => {
+        const get = navigator.credentials.get.bind(navigator.credentials);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        navigator.credentials.get = (options?: any) => {
+            if (options && options.publicKey) {
+                options.publicKey.userVerification = 'discouraged';
+            }
+            return get(options);
+        };
+    });
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await v.page.goto('/Security/login?BackURL=/Security/login');
+    await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'Your passkey app did not confirm it is you (fingerprint, face or PIN). Turn that on in the app, or sign in with email and password.'
+    );
+    await expect(v.page.getByText("You're logged in as Passkey.")).toHaveCount(0);
+    await v.done();
+});
+
 test('add, rename and remove a passkey in the CMS profile', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);

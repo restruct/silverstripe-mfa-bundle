@@ -141,6 +141,58 @@ class PasskeyLoginTest extends SapphireTest
         $service->verifyLogin($assertion, $this->session);
     }
 
+    public function testUnverifiedPasskeyIsToldSoAndChangesNothing()
+    {
+        # A passkey app set to unlock without any check answers with "user present" only. The assertion
+        # is genuine (signature, challenge, origin all fine), so its holder is told what their own device
+        # did, instead of the uniform message that would leave them guessing
+        $member = $this->createMember('nocheck@example.test');
+        $authenticator = new SoftAuthenticator();
+        $this->register($member, $authenticator);
+        $before = PasskeyCredentials::forMember($member)->getRegisteredMethod()->Data;
+
+        $service = PasskeyService::singleton();
+        $assertion = $authenticator->get(
+            $service->loginOptions($this->session),
+            (string) $member->ID,
+            SoftAuthenticator::FLAG_UP
+        );
+        try {
+            $service->verifyLogin($assertion, $this->session);
+            $this->fail('a passkey without user verification must not sign in');
+        } catch (PasskeyException $e) {
+            $this->assertStringContainsString('did not confirm it is you', $e->getMessage());
+            $this->assertNotSame(PasskeyException::loginFailed()->getMessage(), $e->getMessage());
+        }
+        # Refused before anything is stored: no "last used", no counter update
+        $this->assertSame($before, PasskeyCredentials::forMember($member)->getRegisteredMethod()->Data);
+    }
+
+    public function testBadSignatureWithoutUserVerificationGetsTheUniformMessage()
+    {
+        # Order check: the user verification hint comes only after the assertion is otherwise valid, so a
+        # forged or broken assertion without UV says nothing more than any other failure
+        $member = $this->createMember('forged@example.test');
+        $authenticator = new SoftAuthenticator();
+        $this->register($member, $authenticator);
+
+        $service = PasskeyService::singleton();
+        $assertion = $authenticator->get(
+            $service->loginOptions($this->session),
+            (string) $member->ID,
+            SoftAuthenticator::FLAG_UP
+        );
+        $signature = base64_decode(strtr($assertion['response']['signature'], '-_', '+/'));
+        $signature[10] = chr(ord($signature[10]) ^ 0xff);
+        $assertion['response']['signature'] = SoftAuthenticator::b64url($signature);
+        try {
+            $service->verifyLogin($assertion, $this->session);
+            $this->fail('a bad signature must not sign in');
+        } catch (PasskeyException $e) {
+            $this->assertSame(PasskeyException::loginFailed()->getMessage(), $e->getMessage());
+        }
+    }
+
     public function testAnotherMembersHandleFails()
     {
         $owner = $this->createMember('owner@example.test');
@@ -246,6 +298,25 @@ class PasskeyLoginTest extends SapphireTest
         $this->assertFalse($meta['discoverable']);
         $this->assertFalse(PasskeyCredentials::forMember($member)->hasLoginCapable());
         $this->assertFalse(PasskeyCredentials::forMember($member)->describe()[0]['loginCapable']);
+    }
+
+    public function testPasskeyRegisteredWithoutUserVerificationIsSecondStepOnly()
+    {
+        # Registration only prefers user verification, so a passkey app set to unlock without a check
+        # registers fine; it cannot sign in alone (the login requires UV), so the list says so
+        $member = $this->createMember('nouv@example.test');
+        $authenticator = new SoftAuthenticator();
+        $service = PasskeyService::singleton();
+        $options = $service->registrationOptions($member, $this->session);
+        $service->register($member, $authenticator->create($options, true, 0, false), $this->session);
+
+        $this->assertFalse(PasskeyCredentials::forMember($member)->describe()[0]['loginCapable']);
+        # Still a passkey of theirs: no offer after a password login to set up one they already have
+        $this->assertTrue(PasskeyCredentials::forMember($member)->hasLoginCapable());
+
+        # Once the app does verify the person (setting changed), the sign-in proves it and the note goes
+        $this->signIn($authenticator, (string) $member->ID);
+        $this->assertTrue(PasskeyCredentials::forMember($member)->describe()[0]['loginCapable']);
     }
 
     public function testUnknownDiscoverabilityFallsBackToBackupEligible()
