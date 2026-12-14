@@ -5,7 +5,8 @@ import { test, expect } from './support';
 const PAGES = [
     { path: '/mfa-help/', nav: 'Overview' },
     { path: '/mfa-help/totp', nav: 'Authenticator App' },
-    { path: '/mfa-help/webauthn', nav: 'Security Key' },
+    // The WebAuthn method is presented as "Passkey" since passkey login (mic, 2026-12-14)
+    { path: '/mfa-help/webauthn', nav: 'Passkeys' },
     { path: '/mfa-help/backup-codes', nav: 'Backup Codes' },
 ];
 
