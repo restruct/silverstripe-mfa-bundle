@@ -153,7 +153,7 @@ Two-factor authentication (MFA) adds an extra layer of security to your account.
 ## Available Methods
 
 - **Authenticator app** - Use an app like Google Authenticator or 1Password
-- **Security key** - Use Touch ID, Face ID, or a USB key
+- **Passkey** - Sign in with your fingerprint, face or device PIN, or a security key
 
 ## Backup Codes
 
@@ -187,35 +187,32 @@ When logging in, open the app and enter the current 6-digit code. The code chang
 - **Lost phone?** Use your backup codes or contact the administrator
 MD,
             'WEBAUTHN' => <<<'MD'
-# Setting Up Security Key
+# Passkeys
 
-## What Is a Security Key?
+## What is a passkey?
 
-A security key is a secure way to log in using:
+A passkey lets you sign in with your fingerprint, face or device PIN instead of your password and a code. It is kept:
 
-- **Touch ID / Face ID** - Built into your Mac, iPhone or iPad
-- **Windows Hello** - Fingerprint or facial recognition on Windows
-- **USB key** - A physical key like YubiKey
+- **On your device** - Touch ID / Face ID on a Mac, iPhone or iPad, or Windows Hello
+- **In your password manager** - iCloud Keychain, Google Password Manager, 1Password, Bitwarden and others make it available on all your devices
+- **On a security key** - a physical key such as a YubiKey
 
-## Setup
+## Signing in with a passkey
 
-1. Click "Add security key"
-2. Your browser asks which type of key you want to use
-3. Choose "This device" for Touch ID/Face ID, or connect your USB key
-4. Confirm with your fingerprint, face, or by touching the key
+If the login page shows "Sign in with a passkey", choose it and confirm with your fingerprint, face or PIN. You are signed in straight away, without a password or code. Your browser may also offer your passkey when you click the email field.
 
-## Passkeys (Synced Keys)
+Signing in with your email and password still works, followed by your second step as before.
 
-Modern browsers can sync your key via iCloud or Google:
+## Setting up a passkey
 
-- **iCloud Keychain** - Works on all your Apple devices
-- **Google Password Manager** - Works in Chrome on all devices
+- After you sign in with your password, you may be offered to set one up: choose "Set up a passkey".
+- Or add one in your profile, under "Passkeys". There you can add more passkeys (for example one per device), rename them and remove them.
 
-This way you can use the same key on multiple devices.
+Your browser asks where to keep the passkey. Confirm with your fingerprint, face or PIN, or by touching your security key.
 
-## Multiple Devices
+## Older security keys
 
-You can register multiple security keys. Useful if you log in from different devices or want a backup.
+Some older security keys cannot hold a passkey. They can still be added and used as the second step after your password, but not to sign in on their own. Your profile marks them "Second step only".
 MD,
             'BACKUPCODES' => <<<'MD'
 # Backup Codes
@@ -248,7 +245,7 @@ MD,
         $pages = [
             'INDEX' => ['url' => '', 'label' => _t(__CLASS__ . '.NAV_OVERVIEW', 'Overview')],
             'TOTP' => ['url' => 'totp', 'label' => _t(__CLASS__ . '.NAV_TOTP', 'Authenticator App')],
-            'WEBAUTHN' => ['url' => 'webauthn', 'label' => _t(__CLASS__ . '.NAV_WEBAUTHN', 'Security Key')],
+            'WEBAUTHN' => ['url' => 'webauthn', 'label' => _t(__CLASS__ . '.NAV_WEBAUTHN', 'Passkeys')],
             'BACKUPCODES' => ['url' => 'backup-codes', 'label' => _t(__CLASS__ . '.NAV_BACKUPCODES', 'Backup Codes')],
         ];
 

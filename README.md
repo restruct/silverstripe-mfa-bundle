@@ -1,8 +1,8 @@
 # Silverstripe MFA bundle
 
 Multi-factor authentication for the Silverstripe CMS in one install: every CMS user sets up an
-authenticator app (TOTP) or a security key, Touch ID, Windows Hello or passkey (WebAuthn), with a
-grace period to do it in. Administrators can reset one member's MFA, and your users get help pages
+authenticator app (TOTP) or a passkey (WebAuthn: Touch ID, Windows Hello, a password manager or a
+security key), with a grace period to do it in. A passkey also signs a member in on its own. Administrators can reset one member's MFA, and your users get help pages
 in their own language. For Silverstripe 5 and 6.
 
 ![The Silverstripe login screen after the password: "Add extra security to your account", explaining how multi-factor authentication works, with a "Get started" button and a "Setup later" link for the grace period](docs/images/login-mfa-prompt.png)
@@ -45,8 +45,11 @@ a 500, and every wrong password counts twice towards the account lockout.
 - **Help pages** at `/mfa-help/` in five languages, linked from the login screens.
 - **Optional: each login attempt counted once** instead of twice
   ([section 6](#6-count-each-login-attempt-once-optional-opt-in)).
+- **Sign in with a passkey**: a passkey with fingerprint, face or PIN is the whole login, several
+  named passkeys per member, offered once after a password login
+  ([section 8](#8-sign-in-with-a-passkey-on-by-default)).
 
-### Members register an authenticator app or a security key
+### Members register an authenticator app or a passkey
 
 ![The "Register with authenticator app" step of the login: a QR code to scan and, next to it, the same secret as a code to type into the app by hand, with Next and Back buttons](docs/images/totp-scan.png)
 
@@ -59,10 +62,10 @@ longer exists.
 3. User scans with Google Authenticator, Authy, 1Password, etc.
 4. On login, user enters the 6-digit code from their app
 
-**Security key or biometrics (WebAuthn)**
-1. User registers their authenticator (USB key, Touch ID, etc.)
+**Passkey (WebAuthn)**, shown to members as "Passkey"
+1. User registers their authenticator (Touch ID, Windows Hello, a password manager, a USB key)
 2. A credential is stored, tied to your domain
-3. On login, user taps their key or uses biometrics
+3. On login, user taps their key or uses biometrics; a passkey can also be the whole login ([section 8](#8-sign-in-with-a-passkey-on-by-default))
 
 **Note:** WebAuthn credentials are domain-specific. Not recommended with `silverstripe/subsites` as each subsite domain would need separate credentials.
 
@@ -94,7 +97,7 @@ This bundle includes translatable help pages served at `/mfa-help/`:
 |-----|---------|
 | `/mfa-help/` | Overview of MFA |
 | `/mfa-help/totp` | Authenticator app setup |
-| `/mfa-help/webauthn` | Security key / biometrics setup |
+| `/mfa-help/webauthn` | Passkey setup (security keys included) |
 | `/mfa-help/backup-codes` | Backup codes explanation |
 
 Help pages automatically display in the logged-in user's CMS locale (from `Member.Locale`), falling back to the site's default locale. Translations are included for: English, Dutch, German, French, and Spanish.
@@ -236,8 +239,10 @@ Then add `SS_MFA_SECRET_KEY` to `.env` ([section 1](#1-set-encryption-key-requir
 `silverstripe/webauthn-authenticator` (5.3.x for CMS 5, 6.0.x for CMS 6) requires
 `web-auth/webauthn-lib ^4.4`. Several advisories against webauthn-lib are fixed only in 5.3.13 and
 later, so `composer audit` reports them and Composer may refuse the install. Upstream has no
-webauthn-lib 5 release yet
-([silverstripe/silverstripe-webauthn-authenticator#228](https://github.com/silverstripe/silverstripe-webauthn-authenticator/issues/228)).
+webauthn-lib 5 release yet: the change
+([silverstripe/silverstripe-webauthn-authenticator#229](https://github.com/silverstripe/silverstripe-webauthn-authenticator/pull/229),
+for #228) is merged to branch `6` but not tagged (checked 2026-12-14). Passkey login
+([section 8](#8-sign-in-with-a-passkey-on-by-default)) stays off until webauthn-lib 5.3.13 or newer is installed.
 [restruct/silverstripe-webauthn-authenticator](https://github.com/restruct/silverstripe-webauthn-authenticator)
 is a fork on webauthn-lib 5 with the package name unchanged. Its tags are `5.3.3-p1` for CMS 5 (PHP
 8.2 or newer) and `6.0.1-p1` for CMS 6. Keys registered before the switch keep working. The bundle
@@ -471,6 +476,57 @@ until the period ends. The period is counted from that check. Using the device d
 replacement behaves like upstream's class. A project that replaces the same class must extend
 `Restruct\MFABundle\Service\EnforcementManager` to keep the feature.
 
+### 8. Sign in with a passkey (on by default)
+
+The login form gets a **"Sign in with a passkey"** button above the email and password fields, with
+"Or use email and password" between them. A passkey with the device's fingerprint, face or PIN signs
+the member in on its own: no password, and no second step, because the passkey is both factors. Saved
+passkeys are also offered in the email field's autofill. Email and password, followed by MFA, keep
+working as before.
+
+- **It is the WebAuthn method, renamed "Passkey".** There is no second method: the same registration
+  is the second step after a password and the passkey login. New registrations ask the browser for a
+  passkey that can sign in without a username where the authenticator can make one, with user
+  verification preferred. An older security key that cannot store one still registers and works as
+  second step only; the member's list marks it "Second step only".
+- **Several passkeys per member, with names.** The member's CMS profile lists their passkeys: name
+  (from the provider where known, such as "iCloud Keychain" or "1Password", and renamable), when it
+  was added and last used. Members add, rename and remove them there, in sudo mode. Registering
+  through the MFA screen still replaces all of the member's passkeys with the new one: there it means
+  "start over".
+- **Offered once after a password login** to a member without a passkey that can sign in on its own,
+  on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
+  still has to finish their MFA setup (for example the backup codes), because a passkey could not
+  sign them in yet.
+- **What still applies to a passkey login:** a locked-out member stays locked out, the BackURL is only
+  followed on this site, an expired password still has to be changed, and a member whose MFA
+  registration is incomplete is sent to the password login. Every failure gets the same message, so
+  it never tells whether the member, the passkey or the signature was wrong. The endpoints sit under
+  `Security/`, behind the framework's login rate limiter.
+- **Not on the CMS's "session expired" re-login**, which stays password-only.
+
+**When it switches on.** All of these must hold, or the feature stays off without any setting:
+
+- webauthn-lib **5.3.13 or newer**: the passkey login puts the library in front of visitors who are
+  not signed in yet, where the second-factor step only runs it after a correct password. Upstream's
+  `silverstripe/webauthn-authenticator` 6.0.1 and 5.3.3 still require webauthn-lib 4, so use the
+  restruct fork ([WebAuthn advisories](#webauthn-advisories-use-the-webauthn-lib-5-fork)).
+- HTTPS, or a `localhost` host name for local development (an IP address never works for passkeys).
+- The WebAuthn method registered with MFA (it is, by this bundle).
+
+To switch it off:
+
+```yaml
+Restruct\MFABundle\Passkey\PasskeyLogin:
+  enabled: false
+  # offer_after_login: true      # the offer after a password login
+  # offer_snooze_days: 30        # "Not now" asks again after this
+  # fresh_login_minutes: 10      # adding a passkey without sudo mode just after a password login
+```
+
+A project that replaces `SilverStripe\MFA\Service\EnforcementManager` with its own class must extend
+`Restruct\MFABundle\Service\EnforcementManager` to keep the rule above for incomplete MFA setups.
+
 ## Configuration Reference
 
 ### Bundle settings
@@ -487,6 +543,11 @@ replacement behaves like upstream's class. A project that replaces the same clas
 | `TrustedDevice` | `enabled` | false | Show the "remember this device" checkbox and skip MFA on a trusted browser |
 | `TrustedDevice` | `lifetime_days` | 30 | Days a trusted browser skips MFA, from the check that trusted it |
 | `TrustedDevice` | `cookie_name` | `mfa_trusted_device` | Name of the httpOnly cookie |
+| `PasskeyLogin` | `enabled` | true | The passkey button, the passkey list and the offer (only where safe, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
+| `PasskeyLogin` | `offer_after_login` | true | Offer a passkey once after a password login |
+| `PasskeyLogin` | `offer_snooze_days` | 30 | Days before "Not now" offers again |
+| `PasskeyLogin` | `fresh_login_minutes` | 10 | Minutes after a password login in which a passkey can be added without sudo mode |
+| `PasskeyCredentials` | `aaguid_names` | common providers | Default passkey names by authenticator AAGUID |
 
 ### SilverStripe TOTP settings (set directly on SS classes)
 
