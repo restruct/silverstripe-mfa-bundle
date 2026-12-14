@@ -23,6 +23,16 @@ class PasskeyException extends RuntimeException
         );
     }
 
+    /**
+     * The member's last passkey is their only MFA method and MFA is required: it cannot be removed.
+     */
+    public static function removalRefused(): static
+    {
+        return new static(
+            _t(__CLASS__ . '.REMOVAL_REFUSED', 'This passkey is your only second step, which this site requires. Add another passkey or an authenticator app first.')
+        );
+    }
+
     public static function registrationFailed(?Throwable $previous = null): static
     {
         return new static(

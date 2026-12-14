@@ -130,6 +130,7 @@ en:
   Restruct\MFABundle\Passkey\PasskeyException:
     LOGIN_FAILED: 'That passkey could not be used to sign in. Try again, or use your email and password.'
     REGISTRATION_FAILED: 'The passkey could not be added. Please try again.'
+    REMOVAL_REFUSED: 'This passkey is your only second step, which this site requires. Add another passkey or an authenticator app first.'
   Restruct\MFABundle\Passkey\PasskeyCredentials:
     DEFAULT_NAME: 'Passkey'
   Restruct\MFABundle\Extensions\PasskeySecurityExtension:

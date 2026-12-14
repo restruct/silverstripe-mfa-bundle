@@ -196,6 +196,9 @@ class PasskeyCredentials
     /**
      * Remove one credential. Removing the last one removes the registered method itself, as removing
      * the method in the MFA screen does.
+     *
+     * @throws PasskeyException When the last passkey may not go: upstream keeps a member's only MFA method
+     *   while MFA is required (RegisteredMethodManager::canRemoveMethod())
      */
     public function remove(string $ref): bool
     {
@@ -205,7 +208,11 @@ class PasskeyCredentials
         }
         unset($data[$ref]);
         if (!$data) {
-            RegisteredMethodManager::singleton()->deleteFromMember($this->member, new WebAuthnMethod());
+            # deleteFromMember() refuses (returns false) when this is the member's only method and MFA is
+            # required; the passkey is then still stored and still signs in, so never report it removed
+            if (!RegisteredMethodManager::singleton()->deleteFromMember($this->member, new WebAuthnMethod())) {
+                throw PasskeyException::removalRefused();
+            }
             $this->registeredMethod = null;
             $this->repository = null;
             return true;

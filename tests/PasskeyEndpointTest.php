@@ -116,6 +116,25 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertSame([], $result['passkeys']);
     }
 
+    public function testLastPasskeyIsNotReportedRemovedWhileMfaIsRequired()
+    {
+        # MFA required and the passkey is the member's only method: upstream refuses to remove it
+        # (RegisteredMethodManager::canRemoveMethod()). The endpoint must say so, not answer an empty list
+        # while the passkey stays stored and keeps signing in.
+        $config = SiteConfig::current_site_config();
+        $config->MFARequired = true;
+        $config->write();
+        [$member, $authenticator] = $this->memberWithPasskey('lastone@example.test');
+        $this->logInAs($member);
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        $ref = PasskeyCredentials::forMember($member)->describe()[0]['ref'];
+
+        $response = $this->post('Security/passkeyremove', ['Ref' => $ref]);
+        $this->assertSame(400, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertNotEmpty(json_decode((string) $response->getBody(), true)['error'] ?? null);
+        $this->assertCount(1, PasskeyCredentials::forMember($member)->describe(), 'still stored');
+    }
+
     public function testAnonymousCannotManage()
     {
         $response = $this->post('Security/passkeyregisteroptions', []);

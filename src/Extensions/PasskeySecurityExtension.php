@@ -153,8 +153,13 @@ class PasskeySecurityExtension extends Extension
     {
         $member = $this->assertCanManage($request);
         $credentials = PasskeyCredentials::forMember($member);
-        if (!$credentials->remove((string) $request->postVar('Ref'))) {
-            return $this->getOwner()->httpError(404);
+        try {
+            if (!$credentials->remove((string) $request->postVar('Ref'))) {
+                return $this->getOwner()->httpError(404);
+            }
+        } catch (PasskeyException $e) {
+            # The last passkey while MFA is required: kept, and the member is told why
+            return $this->json(['error' => $e->getMessage()], 400);
         }
         return $this->json(['passkeys' => $credentials->describe()]);
     }
