@@ -1,0 +1,60 @@
+---
+Name: mfa-bundle-passkey
+After:
+  - 'mfa-bundle'
+  - 'MFAWebAuthnAuthenticator'
+---
+# Passkey-first login (see README "Sign in with a passkey"). On by default; switch off with
+# `Restruct\MFABundle\Passkey\PasskeyLogin.enabled: false`. It only switches on where it is safe:
+# webauthn-lib 5.3.13 or newer, HTTPS (or localhost), and the WebAuthn method registered with MFA
+# (PasskeyLogin::isAvailable()).
+
+SilverStripe\Core\Injector\Injector:
+  # The MFA screen's registration of the WebAuthn ("Passkey") method: asks for a discoverable passkey
+  # where possible and records its name and date. Behaves as upstream's handler while passkeys are off.
+  SilverStripe\WebAuthn\RegisterHandler:
+    class: Restruct\MFABundle\Passkey\PasskeyRegisterHandler
+
+# The endpoints: passkey login, managing passkeys, the offer after login
+SilverStripe\Security\Security:
+  extensions:
+    - Restruct\MFABundle\Extensions\PasskeySecurityExtension
+
+# "Sign in with a passkey" above the email and password fields
+SilverStripe\Security\MemberAuthenticator\MemberLoginForm:
+  extensions:
+    - Restruct\MFABundle\Extensions\PasskeyLoginFormExtension
+
+# After a password login: allow adding a passkey for a few minutes, and flag the offer
+SilverStripe\Security\MemberAuthenticator\LoginHandler:
+  extensions:
+    - Restruct\MFABundle\Extensions\PasskeyLoginHandlerExtension
+
+# The passkey list in the member's own CMS profile, and the "Not now" date of the offer
+SilverStripe\Security\Member:
+  extensions:
+    - Restruct\MFABundle\Extensions\PasskeyMemberExtension
+
+# The passkey endpoints answer JSON and render no page, so login-forms has no reason to switch
+# themes for them (as login-branding does for its checktoken action)
+SilverStripe\LoginForms\EnablerExtension:
+  excluded_actions:
+    - 'passkeyloginoptions'
+    - 'passkeylogin'
+    - 'passkeyregisteroptions'
+    - 'passkeyregister'
+    - 'passkeyupdate'
+    - 'passkeyremove'
+    - 'passkeyoffersnooze'
+---
+Name: mfa-bundle-passkey-middleware
+After:
+  - 'requestprocessors'
+---
+# Shows the offer once after a password login: the first page request after it goes to the offer.
+# After SessionMiddleware (requestprocessors), so the session is there.
+SilverStripe\Core\Injector\Injector:
+  SilverStripe\Control\Director:
+    properties:
+      Middlewares:
+        PasskeyOfferMiddleware: '%$Restruct\MFABundle\Middleware\PasskeyOfferMiddleware'

@@ -10,7 +10,6 @@ use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\GridField\GridField;
 use SilverStripe\Forms\GridField\GridFieldConfig_Base;
 use SilverStripe\Forms\GridField\GridFieldDeleteAction;
-use SilverStripe\ORM\ValidationResult;
 use SilverStripe\Security\Member;
 
 /**
@@ -35,7 +34,13 @@ class TrustedDeviceMemberExtension extends Extension
      */
     public function onAfterChangePassword($password, $valid): void
     {
-        if ($valid instanceof ValidationResult && !$valid->isValid()) {
+        # A refused change keeps the devices. The result is SilverStripe\ORM\ValidationResult on Silverstripe 5
+        # and SilverStripe\Core\Validation\ValidationResult on 6 (the old class no longer exists there, so an
+        # instanceof against it alone was always false on 6)
+        if ((is_a($valid, 'SilverStripe\\Core\\Validation\\ValidationResult')
+                || is_a($valid, 'SilverStripe\\ORM\\ValidationResult'))
+            && !$valid->isValid()
+        ) {
             return;
         }
 //        foreach ($this->getOwner()->MFATrustedDevices() as $device) {

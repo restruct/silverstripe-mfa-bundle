@@ -1,0 +1,286 @@
+<?php
+
+namespace Restruct\MFABundle\Tests;
+
+use Restruct\MFABundle\Extensions\PasskeySecurityExtension;
+use Restruct\MFABundle\Model\TrustedDevice;
+use Restruct\MFABundle\Passkey\PasskeyCredentials;
+use Restruct\MFABundle\Passkey\PasskeyLogin;
+use Restruct\MFABundle\Passkey\PasskeyService;
+use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
+use SilverStripe\Control\Director;
+use SilverStripe\Control\Session;
+use SilverStripe\Dev\FunctionalTest;
+use SilverStripe\ORM\FieldType\DBDatetime;
+use SilverStripe\Security\Group;
+use SilverStripe\Security\LoginAttempt;
+use SilverStripe\Security\Member;
+use SilverStripe\Security\Permission;
+use SilverStripe\SiteConfig\SiteConfig;
+
+/**
+ * The passkey endpoints over HTTP: sign in, the login rules that still apply, managing passkeys
+ * (only in sudo mode or just after a password login), and the 404 when passkey login is off.
+ */
+class PasskeyEndpointTest extends FunctionalTest
+{
+    protected $usesDatabase = true;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        if (!PasskeyLogin::hasSafeWebAuthnLib()) {
+            $this->markTestSkipped('Passkey login needs webauthn-lib ' . PasskeyLogin::MIN_WEBAUTHN_LIB . ' or newer');
+        }
+        Director::config()->set('alternate_base_url', 'http://localhost/');
+    }
+
+    public function testSignInWithAPasskey()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('endpoint@example.test');
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->assertSame('required', $options['userVerification']);
+        $this->assertSame([], $options['allowCredentials'] ?? [], 'no username: any passkey of this site');
+
+        $result = $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+            'BackURL' => '/admin/pages',
+        ]);
+        $this->assertSame('/admin/pages', $result['redirect']);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in');
+    }
+
+    public function testPasskeyLoginIsRecordedAsALoginAttempt()
+    {
+        # As a password login records one (MemberAuthenticator::recordLoginAttempt()): the attempts log
+        # shows passkey sign-ins too, and a success ends a run of failed password attempts for the
+        # lockout count (Member::isLockedOut() reads the last attempts by email)
+        Member::config()->set('lock_out_after_incorrect_logins', 3);
+        [$member, $authenticator] = $this->memberWithPasskey('attempts@example.test');
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $attempts = LoginAttempt::get()->filter(['MemberID' => $member->ID, 'Status' => 'Success']);
+        $this->assertSame(1, $attempts->count());
+        # Stored hashed; found by email as Member::isLockedOut() finds it
+        $this->assertSame(1, LoginAttempt::getByEmail('attempts@example.test')->filter('Status', 'Success')->count());
+    }
+
+    public function testOffSiteBackURLIsIgnored()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('backurl@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $result = $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+            'BackURL' => 'https://evil.example/',
+        ]);
+        $this->assertStringNotContainsString('evil.example', $result['redirect']);
+    }
+
+    public function testLockedOutMemberCannotSignIn()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('locked@example.test');
+        $member->LockedOutUntil = DBDatetime::create()->setValue(DBDatetime::now()->getTimestamp() + 3600)->getValue();
+        $member->write();
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $response = $this->post('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    public function testIncompleteMfaRegistrationGoesThroughThePasswordLogin()
+    {
+        # MFA required, and the member has only the passkey (no backup codes yet): the passkey alone
+        # must not let them skip finishing the MFA setup
+        $config = SiteConfig::current_site_config();
+        $config->MFARequired = true;
+        $config->write();
+        [$member, $authenticator] = $this->memberWithPasskey('incomplete@example.test');
+        # A CMS user: with EnforcementManager.requires_admin_access (mfa's default) only they must use MFA
+        $group = Group::create(['Title' => 'Editors', 'Code' => 'passkey-editors']);
+        $group->write();
+        Permission::grant($group->ID, 'CMS_ACCESS_LeftAndMain');
+        $group->Members()->add($member);
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $response = $this->post('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertStringContainsString('email and password', (string) $response->getBody());
+        $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    public function testManagingNeedsAFreshLoginOrSudoMode()
+    {
+        [$member] = $this->memberWithPasskey('manage@example.test');
+        $this->logInAs($member);
+        $ref = PasskeyCredentials::forMember($member)->describe()[0]['ref'];
+
+        # Signed in long ago, no sudo mode: refused
+        $response = $this->post('Security/passkeyupdate', ['Ref' => $ref, 'Name' => 'Laptop']);
+        $this->assertSame(403, $response->getStatusCode());
+
+        # Just after a password login: allowed
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        $result = $this->postJson('Security/passkeyupdate', ['Ref' => $ref, 'Name' => 'Laptop']);
+        $this->assertSame('Laptop', $result['passkeys'][0]['name']);
+
+        $result = $this->postJson('Security/passkeyremove', ['Ref' => $ref]);
+        $this->assertSame([], $result['passkeys']);
+    }
+
+    public function testLastPasskeyIsNotReportedRemovedWhileMfaIsRequired()
+    {
+        # MFA required and the passkey is the member's only method: upstream refuses to remove it
+        # (RegisteredMethodManager::canRemoveMethod()). The endpoint must say so, not answer an empty list
+        # while the passkey stays stored and keeps signing in.
+        $config = SiteConfig::current_site_config();
+        $config->MFARequired = true;
+        $config->write();
+        [$member, $authenticator] = $this->memberWithPasskey('lastone@example.test');
+        $this->logInAs($member);
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        $ref = PasskeyCredentials::forMember($member)->describe()[0]['ref'];
+
+        $response = $this->post('Security/passkeyremove', ['Ref' => $ref]);
+        $this->assertSame(400, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertNotEmpty(json_decode((string) $response->getBody(), true)['error'] ?? null);
+        $this->assertCount(1, PasskeyCredentials::forMember($member)->describe(), 'still stored');
+    }
+
+    public function testAPasskeyLoginDoesNotInheritAnotherLoginsFreshWindow()
+    {
+        # Someone signed in with a password on this browser session (the fresh window that allows
+        # changing passkeys without sudo mode), then someone signs in with a passkey without logging out
+        # first. The window belonged to the password login, not to the passkey member.
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        [$member, $authenticator] = $this->memberWithPasskey('inherit@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'));
+
+        $ref = PasskeyCredentials::forMember($member)->describe()[0]['ref'];
+        $response = $this->post('Security/passkeyupdate', ['Ref' => $ref, 'Name' => 'Mine now']);
+        $this->assertSame(403, $response->getStatusCode());
+    }
+
+    public function testUnsafeBackURLsAreIgnored()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('unsafe@example.test');
+        foreach (['//evil.example/', '/\\evil.example/', 'javascript:alert(1)', 'https://evil.example/admin'] as $backURL) {
+            $options = $this->postJson('Security/passkeyloginoptions');
+            $result = $this->postJson('Security/passkeylogin', [
+                'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+                'BackURL' => $backURL,
+            ]);
+            $this->assertStringNotContainsString('evil.example', $result['redirect'], $backURL);
+            $this->assertStringNotContainsString('javascript', $result['redirect'], $backURL);
+            $this->logOut();
+        }
+    }
+
+    public function testAPasskeyLoginNeverTrustsTheDevice()
+    {
+        # mic, 2026-12-14: only a passed MFA check after a password can trust a browser
+        TrustedDevice::config()->set('enabled', true);
+        [$member, $authenticator] = $this->memberWithPasskey('trust@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+            TrustedDevice::formFieldName() => '1',
+        ]);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'));
+        $this->assertSame(0, TrustedDevice::get()->filter('MemberID', $member->ID)->count());
+    }
+
+    public function testCmsReLoginFormStaysPasswordOnly()
+    {
+        # mic, 2026-12-14: the CMS "session expired" modal (CMSSecurity) gets no passkey button
+        # The modal opens CMSSecurity with the expired member's temp ID (CMSSecurity::getTargetMember())
+        $member = Member::create(['Email' => 'relogin@example.test', 'FirstName' => 'Re']);
+        $member->regenerateTempID();
+        $member->write();
+        $body = (string) $this->get('CMSSecurity/login?tempid=' . urlencode((string) $member->TempIDHash))->getBody();
+        $this->assertStringContainsString('Password', $body, 'control: the CMS login form rendered');
+        $this->assertStringNotContainsString('data-passkey-login', $body);
+    }
+
+    public function testAnonymousCannotManage()
+    {
+        $response = $this->post('Security/passkeyregisteroptions', []);
+        $this->assertSame(403, $response->getStatusCode());
+    }
+
+    public function testOfferPageCarriesTheSetupButtonAndScript()
+    {
+        $member = Member::create(['Email' => 'offerpage@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/admin'))->getBody();
+        $this->assertStringContainsString('data-passkey-offer', $body);
+        $this->assertStringContainsString('data-passkey-register-button', $body);
+        $this->assertStringContainsString('client/dist/js/passkey.js', $body);
+    }
+
+    public function testLoginPageForASignedInMember()
+    {
+        $member = Member::create(['Email' => 'signedin@example.test', 'FirstName' => 'Signed']);
+        $member->write();
+        $this->logInAs($member);
+        $response = $this->get('Security/login');
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringContainsString("logged in as Signed", (string) $response->getBody());
+        $this->assertStringNotContainsString('data-passkey-login', (string) $response->getBody());
+    }
+
+    public function testEverythingIs404WhenSwitchedOff()
+    {
+        PasskeyLogin::config()->set('enabled', false);
+        foreach (['passkeyloginoptions', 'passkeylogin', 'passkeyregisteroptions', 'passkeyoffer'] as $action) {
+            $response = $action === 'passkeyoffer' ? $this->get('Security/' . $action) : $this->post('Security/' . $action, []);
+            $this->assertSame(404, $response->getStatusCode(), $action);
+        }
+    }
+
+    public function testLoginPageShowsTheButtonOnlyWhenAvailable()
+    {
+        $this->assertStringContainsString('data-passkey-login', (string) $this->get('Security/login')->getBody());
+        $this->assertStringContainsString('autocomplete="username webauthn"', (string) $this->get('Security/login')->getBody());
+        # With a BackURL (as /admin sends): it is carried into the passkey login
+        $body = (string) $this->get('Security/login?BackURL=' . urlencode('/admin/pages'))->getBody();
+        $this->assertStringContainsString('data-back-url="/admin/pages"', $body);
+
+        PasskeyLogin::config()->set('enabled', false);
+        $this->assertStringNotContainsString('data-passkey-login', (string) $this->get('Security/login')->getBody());
+    }
+
+    /**
+     * @return array{0: Member, 1: SoftAuthenticator}
+     */
+    private function memberWithPasskey(string $email): array
+    {
+        $member = Member::create(['Email' => $email, 'FirstName' => 'Test']);
+        $member->write();
+        $authenticator = new SoftAuthenticator();
+        $session = new Session([]);
+        $service = PasskeyService::singleton();
+        $service->register($member, $authenticator->create($service->registrationOptions($member, $session)), $session);
+        return [$member, $authenticator];
+    }
+
+    private function postJson(string $url, array $data = []): array
+    {
+        $response = $this->post($url, $data);
+        $this->assertSame(200, $response->getStatusCode(), $url . ': ' . $response->getBody());
+        return json_decode((string) $response->getBody(), true);
+    }
+}

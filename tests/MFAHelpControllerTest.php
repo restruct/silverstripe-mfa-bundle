@@ -38,7 +38,8 @@ class MFAHelpControllerTest extends FunctionalTest
         $pages = [
             'mfa-help/' => 'Two-Factor Authentication (MFA)',
             'mfa-help/totp' => 'Setting Up Authenticator App',
-            'mfa-help/webauthn' => 'Setting Up Security Key',
+            # The WebAuthn method is presented as "Passkey" since passkey login (mic, 2026-12-14)
+            'mfa-help/webauthn' => 'Passkeys',
             'mfa-help/backup-codes' => 'Backup Codes',
         ];
 

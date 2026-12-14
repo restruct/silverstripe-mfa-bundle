@@ -39,6 +39,14 @@ class MfaBSeed extends DataObject
         'mfab-keyholder-5@example.com',
     ];
 
+    # Members for the passkey specs: no CMS access, so MFA does not apply to them (mfa's
+    # requires_admin_access) and a passkey may be their whole login. One per spec.
+    public const PASSKEY_MEMBERS = [
+        'mfab-passkey-1@example.com',
+        'mfab-passkey-2@example.com',
+        'mfab-passkey-3@example.com',
+    ];
+
     public function requireDefaultRecords()
     {
         parent::requireDefaultRecords();
@@ -83,6 +91,16 @@ class MfaBSeed extends DataObject
                 'MemberID' => $member->ID,
             ]);
             $method->write();
+        }
+
+        foreach (self::PASSKEY_MEMBERS as $i => $email) {
+            $member = Member::create([
+                'FirstName' => 'Passkey',
+                'Surname' => (string) ($i + 1),
+                'Email' => $email,
+            ]);
+            $member->write();
+            $member->changePassword(self::PASSWORD);
         }
     }
 }

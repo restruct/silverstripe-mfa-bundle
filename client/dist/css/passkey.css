@@ -1,0 +1,59 @@
+/* Passkey login block, offer and profile list (mfa-bundle). Plain CSS, shipped as authored. */
+.passkey-login {
+    margin-bottom: 1.25rem;
+}
+
+.passkey-login__button,
+.passkey-offer__setup {
+    display: block;
+    width: 100%;
+}
+
+/* "Or use email and password", centred on a rule */
+.passkey-login__divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1.25rem 0 0;
+    color: #6c757d;
+    font-size: 0.875rem;
+}
+
+.passkey-login__divider::before,
+.passkey-login__divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid #dee2e6;
+}
+
+.passkey-login__message {
+    margin: 0.75rem 0 0;
+    color: #b02a37;
+    font-size: 0.875rem;
+}
+
+.passkey-offer .btn-toolbar,
+.passkey-offer .Actions {
+    margin-top: 0.75rem;
+}
+
+.passkey-offer__later {
+    width: 100%;
+}
+
+/* Profile list (PasskeyListField) */
+.passkey-list__table {
+    width: 100%;
+    margin-bottom: 0.75rem;
+}
+
+.passkey-list__table td,
+.passkey-list__table th {
+    padding: 0.4rem 0.5rem;
+    vertical-align: middle;
+}
+
+.passkey-list__note {
+    color: #6c757d;
+    font-size: 0.8125rem;
+}

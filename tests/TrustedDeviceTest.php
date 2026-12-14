@@ -126,6 +126,27 @@ class TrustedDeviceTest extends FunctionalTest
         $this->assertSame(0, Member::get()->byID($alice->ID)->MFATrustedDevices()->count());
     }
 
+    /**
+     * A refused password change (Member::changePassword() still fires onAfterChangePassword, with an
+     * invalid result) leaves the devices alone. The result is SilverStripe\ORM\ValidationResult on
+     * Silverstripe 5 and SilverStripe\Core\Validation\ValidationResult on 6.
+     */
+    public function testARefusedPasswordChangeKeepsTheDevices(): void
+    {
+        $alice = $this->trustAliceBrowser();
+        $this->assertSame(1, $alice->MFATrustedDevices()->count(), 'control: one trusted device');
+        $class = class_exists('SilverStripe\\Core\\Validation\\ValidationResult')
+            ? 'SilverStripe\\Core\\Validation\\ValidationResult'
+            : 'SilverStripe\\ORM\\ValidationResult';
+        $refused = $class::create();
+        $refused->addError('Too weak');
+        # extend() takes its arguments by reference
+        $password = 'too-weak';
+        $alice->extend('onAfterChangePassword', $password, $refused);
+
+        $this->assertSame(1, Member::get()->byID($alice->ID)->MFATrustedDevices()->count());
+    }
+
     /** an administrator setting the password in the member's CMS form (a plain write, no changePassword()) */
     public function testAPasswordSetOnTheRecordRevokesEveryDevice(): void
     {

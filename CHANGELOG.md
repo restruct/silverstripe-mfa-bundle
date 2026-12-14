@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Sign in with a passkey** (on by default, `PasskeyLogin.enabled`; README section 8). A "Sign in
+  with a passkey" button above the email and password fields, and saved passkeys in the email
+  field's autofill: a passkey with user verification is the whole login, as both factors.
+  - Switches on only with webauthn-lib 5.3.13 or newer (the restruct fork until upstream tags its
+    webauthn-lib 5 support), on HTTPS or localhost, with the WebAuthn method registered.
+  - The WebAuthn method is presented as "Passkey" (help pages too). New registrations prefer a
+    discoverable credential with user verification; older security keys still register, as second
+    step only.
+  - Several named passkeys per member in the CMS profile: add, rename, remove (sudo mode), with the
+    date added and last used. Default names from the authenticator's AAGUID.
+  - Offered once after a password login to members who can use a passkey alone; "Not now" snoozes it
+    for 30 days. New `Member.PasskeyOfferSnoozedUntil` column: run `dev/build`.
+  - A passkey login keeps the lockout, BackURL, expired-password and incomplete-MFA rules, and gives
+    one message for every failure. It is recorded as a successful `LoginAttempt` and never trusts the
+    device.
+  - Every passkey added or removed sends upstream's "method added/removed" email. While MFA is
+    required, a member's last passkey cannot be removed when it is their only method.
+  - MFA "Reset" on the Passkey method (upstream's registration) still keeps only the new passkey.
+- `Restruct\MFABundle\Service\EnforcementManager::passkeySignInAllowed()`.
+
+### Fixed
+
+- Trusted devices: on Silverstripe 6 a refused password change (e.g. too weak) revoked all of the
+  member's trusted devices; the check used a ValidationResult class that only exists on 5.
+
+### Changed
+
+- `SilverStripe\WebAuthn\RegisterHandler` is replaced through the Injector by
+  `Restruct\MFABundle\Passkey\PasskeyRegisterHandler` (upstream's behaviour while passkeys are off).
+
 ## 1.10.0 (2026-12-02)
 
 ### Added

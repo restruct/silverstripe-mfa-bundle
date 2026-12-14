@@ -2,7 +2,7 @@ nl:
   Restruct\MFABundle\Controllers\MFAHelpController:
     NAV_OVERVIEW: 'Overzicht'
     NAV_TOTP: 'Authenticator App'
-    NAV_WEBAUTHN: 'Beveiligingssleutel'
+    NAV_WEBAUTHN: 'Passkeys'
     NAV_BACKUPCODES: 'Herstelcodes'
     INDEX: |
       # Tweestapsverificatie (MFA)
@@ -12,7 +12,7 @@ nl:
       ## Beschikbare methodes
 
       - **Authenticator app** - Gebruik een app zoals Google Authenticator of 1Password
-      - **Beveiligingssleutel** - Gebruik Touch ID, Face ID, of een USB-sleutel
+      - **Passkey** - Log in met je vingerafdruk, gezicht of pincode, of met een beveiligingssleutel
 
       ## Herstelcodes
 
@@ -44,35 +44,32 @@ nl:
       - **Code werkt niet?** Controleer of de tijd op je telefoon correct is ingesteld
       - **Telefoon kwijt?** Gebruik je herstelcodes of neem contact op met de beheerder
     WEBAUTHN: |
-      # Beveiligingssleutel Instellen
+      # Passkeys
 
-      ## Wat is een beveiligingssleutel?
+      ## Wat is een passkey?
 
-      Een beveiligingssleutel is een veilige manier om in te loggen met:
+      Met een passkey log je in met je vingerafdruk, gezicht of de pincode van je apparaat, in plaats van je wachtwoord en een code. Een passkey staat:
 
-      - **Touch ID / Face ID** - Ingebouwd in je Mac, iPhone of iPad
-      - **Windows Hello** - Vingerafdruk of gezichtsherkenning op Windows
-      - **USB-sleutel** - Een fysieke sleutel zoals YubiKey
+      - **Op je apparaat** - Touch ID / Face ID op een Mac, iPhone of iPad, of Windows Hello
+      - **In je wachtwoordmanager** - iCloud-sleutelhanger, Google Wachtwoordmanager, 1Password, Bitwarden en andere maken hem beschikbaar op al je apparaten
+      - **Op een beveiligingssleutel** - een fysieke sleutel zoals een YubiKey
 
-      ## Instellen
+      ## Inloggen met een passkey
 
-      1. Klik op "Beveiligingssleutel toevoegen"
-      2. Je browser vraagt welk type sleutel je wilt gebruiken
-      3. Kies "Dit apparaat" voor Touch ID/Face ID, of sluit je USB-sleutel aan
-      4. Bevestig met je vingerafdruk, gezicht, of door de sleutel aan te raken
+      Staat op de inlogpagina "Inloggen met een passkey", kies dat dan en bevestig met je vingerafdruk, gezicht of pincode. Je bent direct ingelogd, zonder wachtwoord of code. Je browser kan je passkey ook aanbieden als je in het e-mailveld klikt.
 
-      ## Passkeys (gesynchroniseerde sleutels)
+      Inloggen met je e-mailadres en wachtwoord blijft werken, met daarna je tweede stap zoals je gewend bent.
 
-      Moderne browsers kunnen je sleutel synchroniseren via iCloud of Google:
+      ## Een passkey instellen
 
-      - **iCloud Sleutelhanger** - Werkt op al je Apple apparaten
-      - **Google Wachtwoordmanager** - Werkt in Chrome op alle apparaten
+      - Nadat je met je wachtwoord bent ingelogd, krijg je misschien de vraag of je er een wilt instellen: kies "Passkey instellen".
+      - Of voeg er een toe in je profiel, bij "Passkeys". Daar kun je meer passkeys toevoegen (bijvoorbeeld een per apparaat), ze een andere naam geven en ze verwijderen.
 
-      Zo kun je dezelfde sleutel op meerdere apparaten gebruiken.
+      Je browser vraagt waar de passkey bewaard moet worden. Bevestig met je vingerafdruk, gezicht of pincode, of door je beveiligingssleutel aan te raken.
 
-      ## Meerdere apparaten
+      ## Oudere beveiligingssleutels
 
-      Je kunt meerdere beveiligingssleutels registreren. Handig als je vanaf verschillende apparaten inlogt of een backup wilt.
+      Sommige oudere beveiligingssleutels kunnen geen passkey bewaren. Je kunt ze wel toevoegen en gebruiken als tweede stap na je wachtwoord, maar niet om er alleen mee in te loggen. In je profiel staan ze als "Alleen tweede stap".
     BACKUPCODES: |
       # Herstelcodes
 
@@ -105,3 +102,42 @@ nl:
   Restruct\MFABundle\Extensions\TrustedDeviceMemberExtension:
     TRUSTED_DEVICES: 'Apparaten zonder tweede stap'
     TRUSTED_DEVICES_DESC: 'Verwijder een apparaat om bij de volgende login weer om de tweede stap te vragen. Een nieuw wachtwoord verwijdert ze allemaal.'
+  SilverStripe\WebAuthn\Method:
+    NAME: 'Passkey'
+  SilverStripe\WebAuthn\RegisterHandler:
+    DESCRIPTION: 'Log in met je vingerafdruk, gezicht of pincode, of met een beveiligingssleutel'
+    SUPPORT_LINK_DESCRIPTION: 'Zo gebruik je passkeys.'
+  Restruct\MFABundle\Passkey:
+    ADD: 'Passkey toevoegen'
+    ADDED: 'Toegevoegd'
+    CANCELLED: 'Inloggen met een passkey is afgebroken.'
+    CONFIRM_REMOVE: 'Deze passkey verwijderen? Je kunt er dan niet meer mee inloggen.'
+    LAST_USED: 'Laatst gebruikt'
+    NAME: 'Naam'
+    NEVER_USED: 'Nog niet'
+    NONE: 'Je hebt nog geen passkeys. Met een passkey log je in met je vingerafdruk, gezicht of pincode, zonder wachtwoord of code.'
+    OFFER_INTRO: 'Log de volgende keer in met je vingerafdruk, gezicht of pincode in plaats van je wachtwoord en een code. Je passkey blijft op je apparaat of in je wachtwoordmanager.'
+    OR_EMAIL_PASSWORD: 'Of gebruik e-mailadres en wachtwoord'
+    REMOVE: 'Verwijderen'
+    RENAME: 'Naam wijzigen'
+    RENAME_PROMPT: 'Naam voor deze passkey'
+    SECOND_FACTOR_ONLY: 'Alleen tweede stap'
+    SETUP_CANCELLED: 'Het instellen van de passkey is afgebroken.'
+    SET_UP_PASSKEY: 'Passkey instellen'
+    SIGN_IN_WITH_PASSKEY: 'Inloggen met een passkey'
+    UNSUPPORTED: 'Deze browser kan geen passkeys gebruiken.'
+    VERIFY_TO_MANAGE: 'Bevestig je wachtwoord om passkeys toe te voegen of te wijzigen.'
+  Restruct\MFABundle\Passkey\PasskeyException:
+    LOGIN_FAILED: 'Met die passkey kon je niet worden ingelogd. Probeer het opnieuw, of gebruik je e-mailadres en wachtwoord.'
+    REGISTRATION_FAILED: 'De passkey kon niet worden toegevoegd. Probeer het opnieuw.'
+    REMOVAL_REFUSED: 'Deze passkey is je enige tweede stap, en die is op deze site verplicht. Voeg eerst een andere passkey of een authenticator-app toe.'
+  Restruct\MFABundle\Passkey\PasskeyCredentials:
+    DEFAULT_NAME: 'Passkey'
+  Restruct\MFABundle\Extensions\PasskeySecurityExtension:
+    COMPLETE_MFA: 'Log een keer in met je e-mailadres en wachtwoord om het instellen van je account af te ronden.'
+    NAME_INVALID: 'Geef de passkey een naam van maximaal 64 tekens.'
+    NOT_NOW: 'Nu niet'
+    OFFER_TITLE: 'Sneller inloggen met een passkey'
+    SUDO_REQUIRED: 'Bevestig voor je veiligheid eerst opnieuw je wachtwoord voordat je je passkeys wijzigt.'
+  Restruct\MFABundle\Extensions\PasskeyMemberExtension:
+    PASSKEYS: 'Passkeys'

@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Restruct\MFABundle\Extensions;
+
+use Restruct\MFABundle\Middleware\PasskeyOfferMiddleware;
+use Restruct\MFABundle\Passkey\PasskeyCredentials;
+use Restruct\MFABundle\Passkey\PasskeyLogin;
+use SilverStripe\Core\Extension;
+use SilverStripe\ORM\FieldType\DBDatetime;
+use SilverStripe\Security\Member;
+use SilverStripe\Security\MemberAuthenticator\LoginHandler;
+
+/**
+ * After a password login (with or without the MFA step: both fire afterLogin, mfa's from
+ * doPerformLogin()):
+ *
+ * - remembers when it happened, so the member may add a passkey for a few minutes without sudo mode
+ *   (PasskeyLogin.fresh_login_minutes);
+ * - when the member has no passkey that can sign in on its own, flags the session for
+ *   PasskeyOfferMiddleware to show the offer once, unless they chose "Not now" recently.
+ *
+ * A passkey login also fires afterLogin (PasskeySecurityExtension::passkeylogin()); it is recognised
+ * by its session marker and skipped.
+ *
+ * @extends Extension<LoginHandler>
+ */
+class PasskeyLoginHandlerExtension extends Extension
+{
+    public function afterLogin(Member $member): void
+    {
+        $request = $this->getOwner()->getRequest();
+        if (!$request || !$request->getSession() || !PasskeyLogin::isAvailable()) {
+            return;
+        }
+        $session = $request->getSession();
+        if ($session->get(PasskeySecurityExtension::SESSION_PASSKEY_LOGIN)) {
+            return;
+        }
+        $session->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+
+        # Not to a member who still has to finish their MFA setup: a passkey could not sign them in yet
+        if (!PasskeyLogin::config()->get('offer_after_login')
+            || PasskeyCredentials::forMember($member)->hasLoginCapable()
+            || !PasskeyLogin::passkeySignInAllowed($member)
+        ) {
+            return;
+        }
+        $snoozed = $member->dbObject('PasskeyOfferSnoozedUntil');
+        if ($snoozed->getValue() && $snoozed->getTimestamp() > DBDatetime::now()->getTimestamp()) {
+            return;
+        }
+        $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
+    }
+}
