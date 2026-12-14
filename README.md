@@ -249,7 +249,7 @@ Members who added a passkey on 1.11 have no recovery codes yet. The first passwo
 upgrade asks for the passkey and then shows them a set of recovery codes to save before it completes
 (upstream's MFA screen does this for any member whose setup lacks them); adding another passkey also
 gives them a set. Until they have done either, losing that passkey means an administrator must delete
-their methods (Security > Users, "Registered MFA Methods"). Nothing to run: no schema change.
+all their methods, the recovery codes included (Security > Users, "Registered MFA Methods"). Nothing to run: no schema change.
 
 ### WebAuthn advisories: use the webauthn-lib 5 fork
 
@@ -588,8 +588,10 @@ signs in with the password alone.
 - **Recovery.** The MFA screen and the passkey offer both give the member recovery codes with their
   first method ([section 8](#8-sign-in-with-a-passkey-on-by-default)). A member who lost their passkey
   signs in with email, password and a recovery code. A member who has neither left needs an
-  administrator, who deletes their methods under Security > Users, "Registered MFA Methods"
-  (or sends upstream's account reset email); the member then signs in with the password alone again.
+  administrator, who deletes all their methods, the recovery codes included, under Security > Users,
+  "Registered MFA Methods" (or sends upstream's account reset email); the member then signs in with
+  the password alone again. Deleting only the passkey leaves the recovery codes as their one method,
+  and the MFA step then asks them to set up a new method after the code.
 - **Managing methods outside the CMS is not possible yet.** Members without CMS access cannot see or
   change their methods or recovery codes (for example "Reset codes" after using several): upstream's
   method list lives in the CMS profile only (upstream's `docs/en/09_broadening-the-scope-of-mfa.md`
