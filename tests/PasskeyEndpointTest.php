@@ -12,6 +12,7 @@ use SilverStripe\Control\Session;
 use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Group;
+use SilverStripe\Security\LoginAttempt;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Permission;
 use SilverStripe\SiteConfig\SiteConfig;
@@ -47,6 +48,24 @@ class PasskeyEndpointTest extends FunctionalTest
         ]);
         $this->assertSame('/admin/pages', $result['redirect']);
         $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in');
+    }
+
+    public function testPasskeyLoginIsRecordedAsALoginAttempt()
+    {
+        # As a password login records one (MemberAuthenticator::recordLoginAttempt()): the attempts log
+        # shows passkey sign-ins too, and a success ends a run of failed password attempts for the
+        # lockout count (Member::isLockedOut() reads the last attempts by email)
+        Member::config()->set('lock_out_after_incorrect_logins', 3);
+        [$member, $authenticator] = $this->memberWithPasskey('attempts@example.test');
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $attempts = LoginAttempt::get()->filter(['MemberID' => $member->ID, 'Status' => 'Success']);
+        $this->assertSame(1, $attempts->count());
+        # Stored hashed; found by email as Member::isLockedOut() finds it
+        $this->assertSame(1, LoginAttempt::getByEmail('attempts@example.test')->filter('Status', 'Success')->count());
     }
 
     public function testOffSiteBackURLIsIgnored()

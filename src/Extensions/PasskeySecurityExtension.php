@@ -20,6 +20,7 @@ use SilverStripe\Forms\HiddenField;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\ORM\FieldType\DBField;
+use SilverStripe\Security\LoginAttempt;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\MemberAuthenticator\MemberAuthenticator;
 use SilverStripe\Security\Security;
@@ -110,6 +111,7 @@ class PasskeySecurityExtension extends Extension
         try {
             $handler->performLogin($member, $request->postVar('Remember') ? ['Remember' => 1] : [], $request);
             $member->registerSuccessfulLogin();
+            $this->recordLoginAttempt($member, $request);
             $handler->extend('afterLogin', $member);
         } finally {
             $session->clear(static::SESSION_PASSKEY_LOGIN);
@@ -219,6 +221,28 @@ class PasskeySecurityExtension extends Extension
             $member->write();
         }
         return $this->getOwner()->redirect($this->safeBackURL((string) $request->postVar('BackURL')));
+    }
+
+    /**
+     * A successful LoginAttempt, as MemberAuthenticator::recordLoginAttempt() writes for a password login
+     * and under the same condition: the attempts log shows passkey sign-ins too, and a success ends a run
+     * of failed password attempts for Member::isLockedOut(), which counts the last attempts by email.
+     * A failed passkey login is not recorded against a member: it cannot be tied to one before the
+     * signature is checked, and counting it would let anyone lock a member out by ID.
+     */
+    protected function recordLoginAttempt(Member $member, HTTPRequest $request): void
+    {
+        if (!Security::config()->get('login_recording')
+            && !Member::config()->get('lock_out_after_incorrect_logins')
+        ) {
+            return;
+        }
+        $attempt = LoginAttempt::create();
+        $attempt->MemberID = $member->ID;
+        $attempt->Status = LoginAttempt::SUCCESS;
+        $attempt->Email = $member->Email;
+        $attempt->IP = $request->getIP();
+        $attempt->write();
     }
 
     /**
