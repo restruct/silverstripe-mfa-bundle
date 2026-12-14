@@ -200,6 +200,32 @@ class PasskeyLoginTest extends SapphireTest
         );
     }
 
+    public function testEveryAddedOrRemovedPasskeyIsNotified()
+    {
+        # A passkey is a complete login, so the member hears of each one added or removed, as upstream
+        # notifies every registration of a method (not only the first passkey)
+        $member = $this->createMember('notify@example.test');
+        $this->register($member, new SoftAuthenticator());
+        $this->assertEmailSent('notify@example.test', null, '/added to your account/');
+
+        $this->clearEmails();
+        $this->register($member, new SoftAuthenticator());
+        $this->assertEmailSent('notify@example.test', null, '/added to your account/');
+
+        $this->clearEmails();
+        $refs = array_column(PasskeyCredentials::forMember($member)->describe(), 'ref');
+        PasskeyCredentials::forMember($member)->remove($refs[0]);
+        $this->assertEmailSent('notify@example.test', null, '/removed from your account/');
+
+        # A login only updates the stored counter and "last used": no email
+        $this->clearEmails();
+        $phone = new SoftAuthenticator();
+        $this->register($member, $phone);
+        $this->clearEmails();
+        $this->signIn($phone, (string) $member->ID);
+        $this->assertNull($this->findEmail('notify@example.test'));
+    }
+
     public function testSameAuthenticatorCannotRegisterTwice()
     {
         $member = $this->createMember('twice@example.test');

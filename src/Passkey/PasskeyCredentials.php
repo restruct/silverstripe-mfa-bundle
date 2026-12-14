@@ -6,7 +6,9 @@ namespace Restruct\MFABundle\Passkey;
 
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\MFA\Model\RegisteredMethod;
+use SilverStripe\MFA\Service\Notification;
 use SilverStripe\MFA\Service\RegisteredMethodManager;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
@@ -180,6 +182,24 @@ class PasskeyCredentials
     }
 
     /**
+     * Store a newly registered credential with its metadata, through upstream's registerForMember(), so
+     * every added passkey (not only the first) sends the "method added" notification and runs the
+     * onRegisterMethod hook: a passkey is a complete login, and the member should hear of each one.
+     */
+    public function add(CredentialRecord $record, array $meta): void
+    {
+        $repository = $this->getRepository();
+        $repository->saveCredentialSource($record);
+        $data = $repository->toArray();
+        $ref = base64_encode($record->publicKeyCredentialId);
+        $data[$ref] = $meta + ($data[$ref] ?? []);
+        # Creates the method when it is the first passkey, else updates its Data; either way it notifies
+        RegisteredMethodManager::singleton()->registerForMember($this->member, new WebAuthnMethod(), $data);
+        $this->registeredMethod = RegisteredMethodManager::singleton()->getFromMember($this->member, new WebAuthnMethod());
+        $this->repository = null;
+    }
+
+    /**
      * Change metadata of one credential; returns false when the member has no such credential.
      */
     public function updateMeta(string $ref, array $meta): bool
@@ -218,6 +238,20 @@ class PasskeyCredentials
             return true;
         }
         $this->write($data);
+        # One of several removed: the method stays, so upstream's deleteFromMember() (which notifies) does
+        # not run. Send its "method removed" notification here, as for an added passkey.
+        Injector::inst()->get(Notification::class)->send(
+            $this->member,
+            'SilverStripe/MFA/Email/Notification_removed',
+            [
+                'subject' => _t(
+                    RegisteredMethodManager::class . '.MFAREMOVED',
+                    'A multi-factor authentication method was removed from your account'
+                ),
+                'MethodName' => (new WebAuthnMethod())->getName(),
+                'BackupAlsoRemoved' => false,
+            ]
+        );
         return true;
     }
 

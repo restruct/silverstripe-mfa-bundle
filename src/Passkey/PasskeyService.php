@@ -214,7 +214,8 @@ class PasskeyService
             }
             $discoverable = $credential['clientExtensionResults']['credProps']['rk'] ?? null;
             $meta = PasskeyCredentials::newMeta($record, is_bool($discoverable) ? $discoverable : null);
-            $credentials->save($record, $meta);
+            # add(), not save(): a new passkey is notified to the member (save() is for login updates)
+            $credentials->add($record, $meta);
             return $meta;
         } catch (Throwable $e) {
             $this->log('Passkey registration failed: ' . $e->getMessage());
