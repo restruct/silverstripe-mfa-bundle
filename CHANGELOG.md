@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.11.1 (2026-12-14)
+
+### Fixed
+
+- Passkey login: a passkey whose app did not verify the person (no fingerprint, face or PIN, for
+  example a password manager set to unlock without any check) got the uniform "could not be used to
+  sign in". The member is now told what happened and what to do. The assertion is fully validated
+  first (signature, challenge, origin, RP ID, counter), so anything else still gets the uniform
+  message; the refused login stores nothing (no "last used", no counter update).
+- A passkey registered without user verification shows as "Second step only" in the member's
+  profile, until a sign-in with it does verify them (webauthn-lib's `uvInitialized`).
+- Login form: "No passkey yet? Sign in with your password first; you can add one after that." under
+  the passkey button, and cancelling the browser's passkey dialog says the same: the browser never
+  tells the site that a visitor has no passkey, and its dialog read as "passkeys cannot be set up
+  here".
+- The passkey autofill request that runs unasked on page load no longer shows a message when it
+  fails (a browser without a passkey store refuses it at once); only after the person picked a
+  passkey is a failure shown.
+- The browser's own technical error text (for example "Resident credentials or empty
+  'allowCredentials' lists are not supported at this time.") no longer reaches the page: only the
+  server's translated messages are shown as is, anything else gives the generic message.
+- The passkey offer after login was wider than the login card (about 700 against 390px); it now
+  keeps the width of the login fields.
+
 ## 1.11.0 (2026-12-14)
 
 ### Added

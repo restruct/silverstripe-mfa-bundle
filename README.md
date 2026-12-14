@@ -482,13 +482,19 @@ The login form gets a **"Sign in with a passkey"** button above the email and pa
 "Or use email and password" between them. A passkey with the device's fingerprint, face or PIN signs
 the member in on its own: no password, and no second step, because the passkey is both factors. Saved
 passkeys are also offered in the email field's autofill. Email and password, followed by MFA, keep
-working as before.
+working as before. A line under the button tells a member without a passkey to sign in with their
+password first: a passkey is set up after a password login (the offer below, or the profile), and the
+browser never tells the site that a visitor has none, so cancelling the browser's passkey dialog
+repeats that hint.
 
 - **It is the WebAuthn method, renamed "Passkey".** There is no second method: the same registration
   is the second step after a password and the passkey login. New registrations ask the browser for a
   passkey that can sign in without a username where the authenticator can make one, with user
   verification preferred. An older security key that cannot store one still registers and works as
-  second step only; the member's list marks it "Second step only".
+  second step only; the member's list marks it "Second step only". So does a passkey registered
+  without user verification (for example a password manager set to unlock without any check): it
+  cannot sign in alone until the member turns the check on in that app, and the note goes after the
+  first sign-in that does verify them.
 - **Several passkeys per member, with names.** The member's CMS profile lists their passkeys: name
   (from the provider where known, such as "iCloud Keychain" or "1Password", and renamable), when it
   was added and last used. Members add, rename and remove them there, in sudo mode (or within
@@ -507,7 +513,10 @@ working as before.
 - **What still applies to a passkey login:** a locked-out member stays locked out, the BackURL is only
   followed on this site, an expired password still has to be changed, and a member whose MFA
   registration is incomplete is sent to the password login. Every failure gets the same message, so
-  it never tells whether the member, the passkey or the signature was wrong. The endpoints sit under
+  it never tells whether the member, the passkey or the signature was wrong. One exception: a passkey
+  that passes every other check but did not verify the person (no fingerprint, face or PIN) is told
+  so, with what to do; only the holder of a valid passkey sees it, and nothing is stored or signed
+  in. The endpoints sit under
   `Security/`, behind the framework's login rate limiter.
 - **A passkey login is recorded** as a successful `LoginAttempt`, as a password login is. It never
   trusts the device (only a passed MFA check after the password does, [section 7](#7-remember-a-device-for-30-days-optional-opt-in)).

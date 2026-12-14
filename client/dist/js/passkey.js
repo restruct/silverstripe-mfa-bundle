@@ -96,11 +96,24 @@
                     return {};
                 }).then(function (body) {
                     if (!response.ok) {
-                        throw new Error(body.error || '');
+                        // Marked, so only the server's own (translated) message is shown to the person
+                        var error = new Error(body.error || '');
+                        error.fromServer = true;
+                        throw error;
                     }
                     return body;
                 });
             });
+    }
+
+    // What to tell the person about a failed attempt: the browser's own error text is technical and
+    // English ("Resident credentials ... are not supported at this time"), so only a message from the
+    // server is shown as is
+    function messageFor(error, cancelled, failed) {
+        if (error && error.name === 'NotAllowedError') {
+            return cancelled;
+        }
+        return (error && error.fromServer && error.message) || failed;
     }
 
     function showMessage(block, text) {
@@ -147,11 +160,7 @@
             if (error && error.name === 'AbortError') {
                 return;
             }
-            if (error && error.name === 'NotAllowedError') {
-                showMessage(block, block.dataset.msgCancelled);
-            } else {
-                showMessage(block, (error && error.message) || block.dataset.msgFailed);
-            }
+            showMessage(block, messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed));
             if (button) {
                 button.disabled = false;
             }
@@ -171,6 +180,10 @@
                 }
                 conditional = new AbortController();
                 var signal = conditional.signal;
+                // Set once the person picked a passkey from the autofill: only then is a failure theirs to
+                // see. Before that the request runs unasked, on page load, so its failures stay silent (a
+                // browser without a passkey store rejects it at once)
+                var picked = false;
                 post(block.dataset.optionsUrl, block).then(function (options) {
                     return navigator.credentials.get({
                         publicKey: requestOptions(options),
@@ -179,10 +192,15 @@
                     });
                 }).then(function (credential) {
                     if (credential) {
+                        picked = true;
                         return finish(credential);
                     }
                 }).catch(function (error) {
-                    fail(error, false);
+                    if (picked) {
+                        fail(error, false);
+                    } else if (error && error.name !== 'AbortError' && window.console) {
+                        window.console.warn('Passkey autofill unavailable:', error.name, error.message);
+                    }
                 });
             });
         }
@@ -228,9 +246,7 @@
             }).then(function () {
                 window.location.assign(block.dataset.backUrl || '/');
             }).catch(function (error) {
-                showMessage(block, error && error.name === 'NotAllowedError'
-                    ? block.dataset.msgCancelled
-                    : (error && error.message) || block.dataset.msgFailed);
+                showMessage(block, messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed));
                 button.disabled = false;
             });
         });
@@ -243,6 +259,7 @@
         creationOptions: creationOptions,
         credentialJSON: credentialJSON,
         post: post,
+        messageFor: messageFor,
         showMessage: showMessage
     };
 

@@ -96,7 +96,9 @@ class PasskeyCredentials
     }
 
     /**
-     * The credentials for display: name, added, last used, and whether it can sign in on its own.
+     * The credentials for display: name, added, last used, and whether it can sign in on its own:
+     * discoverable (isLoginCapable()) and not known to answer without user verification
+     * (isUserVerifying()). Shown as "Second step only" when it cannot.
      *
      * @return array<int, array{ref: string, name: string, created: ?string, lastUsed: ?string, loginCapable: bool}>
      */
@@ -109,7 +111,7 @@ class PasskeyCredentials
                 'name' => (string) ($data['name'] ?? '') ?: static::defaultName($data['source']['aaguid'] ?? null),
                 'created' => $data['created'] ?? null,
                 'lastUsed' => $data['lastUsed'] ?? null,
-                'loginCapable' => static::isLoginCapable($data),
+                'loginCapable' => static::isLoginCapable($data) && static::isUserVerifying($data),
             ];
         }
         return $list;
@@ -139,6 +141,20 @@ class PasskeyCredentials
             return (bool) $data['discoverable'];
         }
         return !empty($data['source']['backupEligible']);
+    }
+
+    /**
+     * False only when the authenticator is known to answer without user verification: webauthn-lib
+     * records the registration's UV flag as the source's uvInitialized and turns it true on the first
+     * assertion that does verify (WebAuthn's "uvInitialized", so a member who switches the check on in
+     * their passkey app loses the note after one sign-in). Unknown (older records) counts as verifying.
+     *
+     * Not part of isLoginCapable()/hasLoginCapable(): those decide the offer after a password login,
+     * and offering such a member another passkey does not help, the fix is the setting in their app.
+     */
+    public static function isUserVerifying(array $data): bool
+    {
+        return ($data['source']['uvInitialized'] ?? null) !== false;
     }
 
     public static function defaultName(?string $aaguid): string

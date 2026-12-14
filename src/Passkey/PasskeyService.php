@@ -93,7 +93,8 @@ class PasskeyService
     /**
      * Verify a login assertion and return the member it belongs to. Every failure is a
      * PasskeyException with the same message, so the response never tells whether the member, the
-     * credential or the signature was wrong.
+     * credential or the signature was wrong. The one exception: an assertion that passes every check
+     * but was made without user verification gets PasskeyException::notVerified(), and changes nothing.
      *
      * @param array $credential The PublicKeyCredential as JSON (binary values base64url)
      */
@@ -120,13 +121,17 @@ class PasskeyService
             if (!$record) {
                 throw new PasskeyException('Unknown credential');
             }
+            # UV preferred here, not required as in loginOptions(): webauthn-lib's own UV refusal throws the
+            # same exception class as every other assertion failure, so the missing check could only be
+            # told apart by its message text. With "preferred" the validator checks everything else first,
+            # and user verification is checked below, on an assertion already known to be genuine.
             $options = PublicKeyCredentialRequestOptions::create(
                 $challenge,
                 rpId: PasskeyLogin::relyingPartyId(),
                 allowCredentials: [],
-                userVerification: PublicKeyCredentialRequestOptions::USER_VERIFICATION_REQUIREMENT_REQUIRED
+                userVerification: PublicKeyCredentialRequestOptions::USER_VERIFICATION_REQUIREMENT_PREFERRED
             );
-            # Checks origin, RP ID hash, challenge, user verification, signature and the signature counter
+            # Checks origin, RP ID hash, challenge, signature and the signature counter
             $updated = $this->assertionValidator()->check(
                 $record,
                 $response,
@@ -134,6 +139,12 @@ class PasskeyService
                 PasskeyLogin::relyingPartyId(),
                 $userHandle
             );
+            # Required: the passkey is the whole login, so it must prove the person (fingerprint, face or
+            # PIN), not just possession of the device. Refused before save(): no "last used", no counter
+            # write, as for any other refused login.
+            if (!$response->authenticatorData->isUserVerified()) {
+                throw PasskeyException::notVerified();
+            }
             # A login with it proves it is discoverable (the browser found it without a username)
             $credentials->save($updated, [
                 'lastUsed' => DBDatetime::now()->getValue(),
@@ -141,6 +152,11 @@ class PasskeyService
             ]);
             return $member;
         } catch (Throwable $e) {
+            # Told as such only after every other check passed (see above); anything else stays uniform
+            if ($e instanceof PasskeyException && $e->getCode() === PasskeyException::CODE_NOT_VERIFIED) {
+                $this->log('Passkey login refused: the authenticator did not verify the user');
+                throw $e;
+            }
             $this->log('Passkey login failed: ' . $e->getMessage());
             throw PasskeyException::loginFailed($e);
         }

@@ -11,14 +11,38 @@ use Throwable;
  * A failed passkey login or registration. The message is the one shown to the visitor: deliberately
  * the same for every cause, so it never tells whether the member, the credential or the signature
  * was wrong. The cause is logged (PasskeyService::log()) and kept as the previous exception.
+ *
+ * One exception to the uniform message: notVerified(), for a login assertion that passed every other
+ * check. Only the holder of a valid passkey gets it, and it tells them nothing beyond what their own
+ * device did.
  */
 class PasskeyException extends RuntimeException
 {
+    /**
+     * Exception code of notVerified(), so PasskeyService can pass it on instead of the uniform message.
+     */
+    public const CODE_NOT_VERIFIED = 1;
+
     public static function loginFailed(?Throwable $previous = null): static
     {
         return new static(
             _t(__CLASS__ . '.LOGIN_FAILED', 'That passkey could not be used to sign in. Try again, or use your email and password.'),
             0,
+            $previous
+        );
+    }
+
+    /**
+     * A genuine assertion (signature, challenge, origin, RP ID and counter all checked) whose
+     * authenticator did not verify the person: no fingerprint, face or PIN. A passkey app set to unlock
+     * without any check answers like this; registration only prefers user verification, so such a
+     * passkey can be set up and then never sign in alone.
+     */
+    public static function notVerified(?Throwable $previous = null): static
+    {
+        return new static(
+            _t(__CLASS__ . '.NOT_VERIFIED', 'Your passkey app did not confirm it is you (fingerprint, face or PIN). Turn that on in the app, or sign in with email and password.'),
+            static::CODE_NOT_VERIFIED,
             $previous
         );
     }

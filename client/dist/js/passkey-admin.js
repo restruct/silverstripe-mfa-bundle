@@ -63,9 +63,9 @@
             },
 
             fail: function (error, fallback) {
-                window.MFABundlePasskey.showMessage(this[0], error && error.name === 'NotAllowedError'
-                    ? this.data('msgCancelled')
-                    : (error && error.message) || fallback || this.data('msgFailed'));
+                // Only the server's own message is shown as is, never the browser's (see passkey.js)
+                window.MFABundlePasskey.showMessage(this[0], window.MFABundlePasskey.messageFor(
+                    error, this.data('msgCancelled'), fallback || this.data('msgFailed')));
             }
         });
 

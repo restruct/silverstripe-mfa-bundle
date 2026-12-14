@@ -69,6 +69,20 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertSame(1, LoginAttempt::getByEmail('attempts@example.test')->filter('Status', 'Success')->count());
     }
 
+    public function testUnverifiedPasskeyLoginIsRefusedWithAHint()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('unverified@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $response = $this->post('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID, SoftAuthenticator::FLAG_UP)),
+        ]);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertStringContainsString('did not confirm it is you', json_decode((string) $response->getBody(), true)['error']);
+        $this->assertEmpty($this->session()->get('loggedInAs'), 'not signed in');
+        # As every refused passkey login: no LoginAttempt (it never counts towards a lockout)
+        $this->assertSame(0, LoginAttempt::get()->filter('MemberID', $member->ID)->count());
+    }
+
     public function testOffSiteBackURLIsIgnored()
     {
         [$member, $authenticator] = $this->memberWithPasskey('backurl@example.test');

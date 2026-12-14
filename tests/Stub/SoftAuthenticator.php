@@ -39,9 +39,10 @@ class SoftAuthenticator implements TestOnly
     }
 
     /**
-     * Answer navigator.credentials.create() options (the server's JSON).
+     * Answer navigator.credentials.create() options (the server's JSON). $userVerified false answers as
+     * an authenticator (or passkey app) that did no fingerprint, face or PIN check: user present only.
      */
-    public function create(array $options, ?bool $discoverable = true, int $extraFlags = 0): array
+    public function create(array $options, ?bool $discoverable = true, int $extraFlags = 0, bool $userVerified = true): array
     {
         $clientData = json_encode([
             'type' => 'webauthn.create',
@@ -58,7 +59,7 @@ class SoftAuthenticator implements TestOnly
             -3 => static::bytes(str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT)),
         ]);
         $authData = hash('sha256', $this->rpId, true)
-            . chr(static::FLAG_UP | static::FLAG_UV | static::FLAG_AT | $extraFlags)
+            . chr(static::FLAG_UP | ($userVerified ? static::FLAG_UV : 0) | static::FLAG_AT | $extraFlags)
             . pack('N', $this->counter)
             . hex2bin(str_replace('-', '', $this->aaguid))
             . pack('n', strlen($this->credentialId))

@@ -110,11 +110,12 @@ nl:
   Restruct\MFABundle\Passkey:
     ADD: 'Passkey toevoegen'
     ADDED: 'Toegevoegd'
-    CANCELLED: 'Inloggen met een passkey is afgebroken.'
+    CANCELLED: 'Inloggen met een passkey is afgebroken. Nog geen passkey? Log in met je e-mailadres en wachtwoord; daarna kun je er een instellen.'
     CONFIRM_REMOVE: 'Deze passkey verwijderen? Je kunt er dan niet meer mee inloggen.'
     LAST_USED: 'Laatst gebruikt'
     NAME: 'Naam'
     NEVER_USED: 'Nog niet'
+    NO_PASSKEY_YET: 'Nog geen passkey? Log eerst in met je wachtwoord; daarna kun je er een toevoegen.'
     NONE: 'Je hebt nog geen passkeys. Met een passkey log je in met je vingerafdruk, gezicht of pincode, zonder wachtwoord of code.'
     OFFER_INTRO: 'Log de volgende keer in met je vingerafdruk, gezicht of pincode in plaats van je wachtwoord en een code. Je passkey blijft op je apparaat of in je wachtwoordmanager.'
     OR_EMAIL_PASSWORD: 'Of gebruik e-mailadres en wachtwoord'
@@ -129,6 +130,7 @@ nl:
     VERIFY_TO_MANAGE: 'Bevestig je wachtwoord om passkeys toe te voegen of te wijzigen.'
   Restruct\MFABundle\Passkey\PasskeyException:
     LOGIN_FAILED: 'Met die passkey kon je niet worden ingelogd. Probeer het opnieuw, of gebruik je e-mailadres en wachtwoord.'
+    NOT_VERIFIED: 'Je passkey-app heeft niet bevestigd dat jij het bent (vingerafdruk, gezicht of pincode). Zet dat aan in de app, of log in met je e-mailadres en wachtwoord.'
     REGISTRATION_FAILED: 'De passkey kon niet worden toegevoegd. Probeer het opnieuw.'
     REMOVAL_REFUSED: 'Deze passkey is je enige tweede stap, en die is op deze site verplicht. Voeg eerst een andere passkey of een authenticator-app toe.'
   Restruct\MFABundle\Passkey\PasskeyCredentials:
