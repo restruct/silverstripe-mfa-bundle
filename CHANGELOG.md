@@ -15,6 +15,14 @@
   the passkey button, and cancelling the browser's passkey dialog says the same: the browser never
   tells the site that a visitor has no passkey, and its dialog read as "passkeys cannot be set up
   here".
+- The passkey autofill request that runs unasked on page load no longer shows a message when it
+  fails (a browser without a passkey store refuses it at once); only after the person picked a
+  passkey is a failure shown.
+- The browser's own technical error text (for example "Resident credentials or empty
+  'allowCredentials' lists are not supported at this time.") no longer reaches the page: only the
+  server's translated messages are shown as is, anything else gives the generic message.
+- The passkey offer after login was wider than the login card (about 700 against 390px); it now
+  keeps the width of the login fields.
 
 ## 1.11.0 (2026-12-14)
 

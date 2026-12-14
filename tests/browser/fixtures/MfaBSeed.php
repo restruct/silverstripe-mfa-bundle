@@ -46,6 +46,7 @@ class MfaBSeed extends DataObject
         'mfab-passkey-2@example.com',
         'mfab-passkey-3@example.com',
         'mfab-passkey-4@example.com',
+        'mfab-passkey-5@example.com',
     ];
 
     public function requireDefaultRecords()
