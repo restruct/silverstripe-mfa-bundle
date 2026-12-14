@@ -310,38 +310,27 @@ test('the first passkey from the offer comes with recovery codes, shown once', a
     await v.done();
 });
 
-test('without CMS access, a password login now asks for the passkey', async ({ browser, baseURL }) => {
+// Confirming the MFA step with the passkey itself is covered by PasskeyEndpointTest (PHP, a software
+// authenticator against the MFA app's endpoints on an https base URL): upstream's WebAuthn method is
+// available only over HTTPS (Method::isAvailable()), and these hosts are plain-HTTP localhost, where the
+// MFA screen shows it as "This method can only be used over HTTPS". For the same reason a member with a
+// passkey and no recovery codes (added on 1.11) cannot be walked through the MFA step here.
+
+test('without CMS access, a password login lands on the MFA step and a recovery code finishes it', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
-    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com');
-
-    await withoutAutofill(v.page);
-    await v.page.context().clearCookies();
-    await passwordLogin(v.page, 'mfab-passkey-7@example.com');
-    // The MFA step, not signed in yet; the passkey (the virtual authenticator) confirms it
-    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
-    const app = v.page.locator('#mfa-app');
-    await expect(app).toBeVisible();
-    await app.getByRole('button', { name: /activate it|Try again|Retry/ }).first().click();
-    await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
-    await v.page.goto('/Security/login');
-    await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
-    await v.done();
-});
-
-test('without CMS access, a recovery code also finishes the MFA step', async ({ browser, baseURL }) => {
-    const v = await freshVisitor(browser, onLocalhost(baseURL));
-    await addVirtualAuthenticator(v.page);
-    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com');
+    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com');
     expect(codes).toHaveLength(15);
 
     await withoutAutofill(v.page);
     await v.page.context().clearCookies();
-    await passwordLogin(v.page, 'mfab-passkey-8@example.com');
+    await passwordLogin(v.page, 'mfab-passkey-7@example.com');
+    // The MFA step, not signed in with the password alone
     await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
     const app = v.page.locator('#mfa-app');
-    await app.getByRole('button', { name: 'More options' }).click();
-    await app.getByRole('button', { name: /recovery code/i }).click();
+    await expect(app).toBeVisible();
+    await app.getByRole('link', { name: 'More options' }).click();
+    await app.getByText(/recovery code/i).first().click();
     await app.getByLabel('Enter recovery code').fill(codes[0]);
     await app.getByRole('button', { name: 'Next' }).click();
     await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
@@ -350,26 +339,23 @@ test('without CMS access, a recovery code also finishes the MFA step', async ({ 
     await v.done();
 });
 
-test('a passkey without recovery codes (added on 1.11): the MFA step asks for it, then gives the codes', async ({ page, browser, baseURL }) => {
-    const v = await freshVisitor(browser, onLocalhost(baseURL));
+test('without CMS access, a wrong recovery code does not sign in', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 401/]);
     await addVirtualAuthenticator(v.page);
-    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-9@example.com');
-    // As a member who added the passkey before 1.12: no recovery codes (fixture endpoint, admin session)
-    const dropped = await page.request.get('/admin/mfab-reset/dropcodes?email=' + encodeURIComponent('mfab-passkey-9@example.com'));
-    expect(await dropped.json()).toEqual({ removed: 1 });
+    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com');
 
     await withoutAutofill(v.page);
     await v.page.context().clearCookies();
-    await passwordLogin(v.page, 'mfab-passkey-9@example.com');
+    await passwordLogin(v.page, 'mfab-passkey-8@example.com');
     await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
     const app = v.page.locator('#mfa-app');
-    await app.getByRole('button', { name: /activate it|Try again|Retry/ }).first().click();
-    // Upstream's login app registers the missing recovery codes before it completes the login
-    await expect(app.getByRole('button', { name: 'Finish' })).toBeVisible();
-    await app.getByRole('button', { name: 'Finish' }).click();
-    await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
+    await app.getByRole('link', { name: 'More options' }).click();
+    await app.getByText(/recovery code/i).first().click();
+    await app.getByLabel('Enter recovery code').fill('0000000000');
+    await app.getByRole('button', { name: 'Next' }).click();
+    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
     await v.page.goto('/Security/login');
-    await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
+    await expect(v.page.getByText("You're logged in as Passkey.")).toHaveCount(0);
     await v.done();
 });
 

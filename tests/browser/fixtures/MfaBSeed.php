@@ -48,12 +48,11 @@ class MfaBSeed extends DataObject
         'mfab-passkey-3@example.com',
         'mfab-passkey-4@example.com',
         'mfab-passkey-5@example.com',
-        # Front-end MFA (front-end-mfa.spec.ts): with a passkey they get the MFA step after a password
+        # Front-end MFA and recovery codes (passkey.spec.ts): with a passkey they get the MFA step after a password
         # login (mic, 2026-12-14)
         'mfab-passkey-6@example.com',
         'mfab-passkey-7@example.com',
         'mfab-passkey-8@example.com',
-        'mfab-passkey-9@example.com',
     ];
 
     public function requireDefaultRecords()

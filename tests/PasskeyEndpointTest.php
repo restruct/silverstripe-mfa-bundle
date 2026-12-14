@@ -7,6 +7,7 @@ use Restruct\MFABundle\Model\TrustedDevice;
 use Restruct\MFABundle\Passkey\PasskeyCredentials;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
+use Restruct\MFABundle\Service\BackupCodeIssuer;
 use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\Session;
@@ -308,6 +309,41 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertTrue($this->isBackupCodeOf($member, $result['backupCodes'][0]));
     }
 
+    public function testAPasskeyFinishesTheMfaStepOfAMemberWithoutCmsAccess()
+    {
+        # mic, 2026-12-14: the MFA step after a password login, confirmed with the passkey through
+        # upstream's own WebAuthn verification. Upstream offers that method only over HTTPS
+        # (WebAuthn Method::isAvailable()), so this runs on an https base URL; the browser specs run on
+        # plain-HTTP localhost, where the MFA screen shows it as unavailable.
+        Director::config()->set('alternate_base_url', 'https://localhost/');
+        [$member, $authenticator] = $this->memberWithPasswordAndPasskey('mfastep@example.test');
+        $this->assertNotEmpty(BackupCodeIssuer::singleton()->issueIfMissing($member), 'control: recovery codes, as from the offer');
+
+        $this->assertFalse($this->passwordLogin('mfastep@example.test'), 'the password alone does not sign in');
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in with the passkey');
+    }
+
+    public function testAPasskeyWithoutRecoveryCodesGetsThemInTheMfaStep()
+    {
+        # A member who added a passkey on 1.11 (no recovery codes): the passkey passes the MFA step, and
+        # the login completes only once the recovery codes are registered, as upstream's login app does
+        # after a verification when the setup is incomplete
+        Director::config()->set('alternate_base_url', 'https://localhost/');
+        [$member, $authenticator] = $this->memberWithPasswordAndPasskey('mfalegacy@example.test');
+
+        $this->assertFalse($this->passwordLogin('mfalegacy@example.test'));
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertEmpty($this->session()->get('loggedInAs'), 'not yet: no recovery codes');
+
+        $start = $this->get('Security/login/default/mfa/register/backup-codes');
+        $this->assertSame(200, $start->getStatusCode(), (string) $start->getBody());
+        $this->assertCount(15, json_decode((string) $start->getBody(), true)['codes'] ?? []);
+        $finish = $this->post('Security/login/default/mfa/register/backup-codes', [], ['Content-Type' => 'application/json'], null, '{}');
+        $this->assertSame(201, $finish->getStatusCode(), (string) $finish->getBody());
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'));
+    }
+
     public function testAnonymousCannotManage()
     {
         $response = $this->post('Security/passkeyregisteroptions', []);
@@ -382,6 +418,50 @@ class PasskeyEndpointTest extends FunctionalTest
         $service = PasskeyService::singleton();
         $service->register($member, $authenticator->create($service->registrationOptions($member, $session)), $session);
         return [$member, $authenticator];
+    }
+
+    /**
+     * A member without CMS access, with a password and one passkey (registered on the current base URL)
+     *
+     * @return array{0: Member, 1: SoftAuthenticator}
+     */
+    private function memberWithPasswordAndPasskey(string $email): array
+    {
+        $member = Member::create(['Email' => $email, 'FirstName' => 'Test', 'Password' => 'Passkey-Member-Passw0rd']);
+        $member->write();
+        $authenticator = new SoftAuthenticator('localhost', rtrim(Director::absoluteBaseURL(), '/'));
+        $session = new Session([]);
+        $service = PasskeyService::singleton();
+        $service->register($member, $authenticator->create($service->registrationOptions($member, $session)), $session);
+        return [$member, $authenticator];
+    }
+
+    /** The login form, as the browser posts it; true when signed in straight away */
+    private function passwordLogin(string $email): bool
+    {
+        $this->post('Security/login/default/LoginForm', [
+            'Email' => $email,
+            'Password' => 'Passkey-Member-Passw0rd',
+            'AuthenticationMethod' => \SilverStripe\MFA\Authenticator\MemberAuthenticator::class,
+            'action_doLogin' => 1,
+        ]);
+        return (bool) $this->session()->get('loggedInAs');
+    }
+
+    /** The MFA app's calls for the WebAuthn ("Passkey") method: start, then the signed assertion */
+    private function verifyWithPasskey(Member $member, SoftAuthenticator $authenticator): void
+    {
+        $start = $this->get('Security/login/default/mfa/verify/web-authn');
+        $this->assertSame(200, $start->getStatusCode(), (string) $start->getBody());
+        $options = json_decode((string) $start->getBody(), true)['publicKey'];
+        $verify = $this->post(
+            'Security/login/default/mfa/verify/web-authn',
+            [],
+            ['Content-Type' => 'application/json'],
+            null,
+            json_encode(['credentials' => base64_encode(json_encode($authenticator->get($options, (string) $member->ID)))])
+        );
+        $this->assertSame(200, $verify->getStatusCode(), (string) $verify->getBody());
     }
 
     /**
