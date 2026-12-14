@@ -491,9 +491,15 @@ working as before.
   second step only; the member's list marks it "Second step only".
 - **Several passkeys per member, with names.** The member's CMS profile lists their passkeys: name
   (from the provider where known, such as "iCloud Keychain" or "1Password", and renamable), when it
-  was added and last used. Members add, rename and remove them there, in sudo mode. Registering
-  through the MFA screen still replaces all of the member's passkeys with the new one: there it means
-  "start over".
+  was added and last used. Members add, rename and remove them there, in sudo mode (or within
+  `fresh_login_minutes` of a password login). Every passkey added or removed sends the member
+  upstream's "method added/removed" email. While MFA is required, the last passkey of a member who
+  has no other method cannot be removed (upstream's rule for the last method); the member is told so.
+- **MFA "Reset" replaces all passkeys.** "Reset" on the Passkey method in the MFA screen (the
+  member's own, or registering it again during login) is upstream's registration, which keeps only
+  the new passkey and drops every other one of that member: there it means "start over". An
+  administrator who deletes a member's Passkey method (Security > Users, "Registered MFA Methods")
+  removes all their passkeys too.
 - **Offered once after a password login** to a member without a passkey that can sign in on its own,
   on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
@@ -503,7 +509,12 @@ working as before.
   registration is incomplete is sent to the password login. Every failure gets the same message, so
   it never tells whether the member, the passkey or the signature was wrong. The endpoints sit under
   `Security/`, behind the framework's login rate limiter.
+- **A passkey login is recorded** as a successful `LoginAttempt`, as a password login is. It never
+  trusts the device (only a passed MFA check after the password does, [section 7](#7-remember-a-device-for-30-days-optional-opt-in)).
 - **Not on the CMS's "session expired" re-login**, which stays password-only.
+- **A passkey survives a password change or reset.** It is a login of its own, so after an account
+  takeover changing the password is not enough: remove the passkeys the member does not recognise
+  (their profile), or delete the member's Passkey method as an administrator.
 
 **When it switches on.** All of these must hold, or the feature stays off without any setting:
 

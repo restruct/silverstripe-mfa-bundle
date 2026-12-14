@@ -17,8 +17,17 @@
   - Offered once after a password login to members who can use a passkey alone; "Not now" snoozes it
     for 30 days. New `Member.PasskeyOfferSnoozedUntil` column: run `dev/build`.
   - A passkey login keeps the lockout, BackURL, expired-password and incomplete-MFA rules, and gives
-    one message for every failure.
+    one message for every failure. It is recorded as a successful `LoginAttempt` and never trusts the
+    device.
+  - Every passkey added or removed sends upstream's "method added/removed" email. While MFA is
+    required, a member's last passkey cannot be removed when it is their only method.
+  - MFA "Reset" on the Passkey method (upstream's registration) still keeps only the new passkey.
 - `Restruct\MFABundle\Service\EnforcementManager::passkeySignInAllowed()`.
+
+### Fixed
+
+- Trusted devices: on Silverstripe 6 a refused password change (e.g. too weak) revoked all of the
+  member's trusted devices; the check used a ValidationResult class that only exists on 5.
 
 ### Changed
 
