@@ -11,3 +11,4 @@
     </button>
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
 </div>
+<% include Restruct\MFABundle\Passkey\BackupCodes %>

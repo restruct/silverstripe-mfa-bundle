@@ -39,14 +39,20 @@ class MfaBSeed extends DataObject
         'mfab-keyholder-5@example.com',
     ];
 
-    # Members for the passkey specs: no CMS access, so MFA does not apply to them (mfa's
-    # requires_admin_access) and a passkey may be their whole login. One per spec.
+    # Members for the passkey specs: no CMS access, so MFA does not ask them to set anything up (mfa's
+    # requires_admin_access) and a passkey may be their whole login; once they have one, a password login
+    # asks for it (the bundle's EnforcementManager). One per spec.
     public const PASSKEY_MEMBERS = [
         'mfab-passkey-1@example.com',
         'mfab-passkey-2@example.com',
         'mfab-passkey-3@example.com',
         'mfab-passkey-4@example.com',
         'mfab-passkey-5@example.com',
+        # Front-end MFA and recovery codes (passkey.spec.ts): with a passkey they get the MFA step after a password
+        # login (mic, 2026-12-14)
+        'mfab-passkey-6@example.com',
+        'mfab-passkey-7@example.com',
+        'mfab-passkey-8@example.com',
     ];
 
     public function requireDefaultRecords()

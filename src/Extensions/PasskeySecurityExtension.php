@@ -8,6 +8,7 @@ use Restruct\MFABundle\Passkey\PasskeyCredentials;
 use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
+use Restruct\MFABundle\Service\BackupCodeIssuer;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
@@ -137,7 +138,15 @@ class PasskeySecurityExtension extends Extension
         } catch (PasskeyException $e) {
             return $this->json(['error' => $e->getMessage()], 400);
         }
-        return $this->json(['passkeys' => PasskeyCredentials::forMember($member)->describe()]);
+        $result = ['passkeys' => PasskeyCredentials::forMember($member)->describe()];
+        # A member without recovery codes (this passkey is their first method, or they added one on 1.11)
+        # gets a set now, in this one response: passkey.js shows it once, only the hashes are stored.
+        # Without codes, losing the passkey would lock them out (mic, 2026-12-14).
+        $codes = BackupCodeIssuer::singleton()->issueIfMissing($member);
+        if ($codes) {
+            $result['backupCodes'] = $codes;
+        }
+        return $this->json($result);
     }
 
     public function passkeyupdate(HTTPRequest $request): HTTPResponse

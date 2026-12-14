@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Behaviour change: every member with a registered MFA method gets the MFA step after a password
+  login, CMS access or not** (README section 9). Upstream's `EnforcementManager.requires_admin_access`
+  (true by default) skipped MFA for members without CMS access before looking at their methods, so a
+  front-end member who set up a passkey on 1.11 still signed in with the password alone. They now
+  confirm with any of their methods (passkey, authenticator app, recovery code). Members without a
+  method and CMS members are unchanged; a trusted browser still skips the step; the passkey login
+  itself is unchanged. Upgrade notes: README "Upgrading to 1.12".
+
+### Added
+
+- A passkey added outside the MFA screen (the offer after login, the CMS profile) comes with
+  recovery codes when the member has none yet, shown once with "Copy codes", "Download" and "I have
+  saved them". Generated and stored by upstream's BackupCode method, so they work in the MFA step as
+  any other set; never a second set. `Restruct\MFABundle\Service\BackupCodeIssuer`, and a
+  `backupCodes` member in the `Security/passkeyregister` answer when a set was made.
+- `Restruct\MFABundle\Service\EnforcementManager::canSkipMFA()`.
+
 ## 1.11.1 (2026-12-14)
 
 ### Fixed

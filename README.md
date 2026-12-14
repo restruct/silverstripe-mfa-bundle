@@ -48,6 +48,9 @@ a 500, and every wrong password counts twice towards the account lockout.
 - **Sign in with a passkey**: a passkey with fingerprint, face or PIN is the whole login, several
   named passkeys per member, offered once after a password login
   ([section 8](#8-sign-in-with-a-passkey-on-by-default)).
+- **A second factor for every member who set one up**, also without CMS access: a password login of
+  a member with a registered method always asks for it, and the first passkey comes with recovery
+  codes ([section 9](#9-mfa-for-members-without-cms-access)).
 
 ### Members register an authenticator app or a passkey
 
@@ -233,6 +236,20 @@ composer require restruct/silverstripe-mfa-bundle
 
 Then add `SS_MFA_SECRET_KEY` to `.env` ([section 1](#1-set-encryption-key-required)) and run
 `dev/build`. That's it. MFA is enforced with a 6-month grace period out of the box.
+
+### Upgrading to 1.12: front-end members with a passkey get the MFA step
+
+**Behaviour change.** On 1.11 a member without CMS access who added a passkey (the offer after login)
+still signed in with email and password alone. From 1.12 every member with a registered method gets
+the MFA step after the password and confirms with the passkey or a recovery code
+([section 9](#9-mfa-for-members-without-cms-access)). Signing in with the passkey itself works as
+before. Members without a passkey or other method see no change.
+
+Members who added a passkey on 1.11 have no recovery codes yet. The first password login after the
+upgrade asks for the passkey and then shows them a set of recovery codes to save before it completes
+(upstream's MFA screen does this for any member whose setup lacks them); adding another passkey also
+gives them a set. Until they have done either, losing that passkey means an administrator must delete
+all their methods, the recovery codes included (Security > Users, "Registered MFA Methods"). Nothing to run: no schema change.
 
 ### WebAuthn advisories: use the webauthn-lib 5 fork
 
@@ -473,7 +490,7 @@ until the period ends. The period is counted from that check. Using the device d
 
 `silverstripe/mfa` has no hook before it decides to ask for MFA, so this replaces
 `SilverStripe\MFA\Service\EnforcementManager` through the Injector. While the feature is off, the
-replacement behaves like upstream's class. A project that replaces the same class must extend
+replacement gives upstream's answers apart from the rule in [section 9](#9-mfa-for-members-without-cms-access). A project that replaces the same class must extend
 `Restruct\MFABundle\Service\EnforcementManager` to keep the feature.
 
 ### 8. Sign in with a passkey (on by default)
@@ -506,6 +523,12 @@ repeats that hint.
   the new passkey and drops every other one of that member: there it means "start over". An
   administrator who deletes a member's Passkey method (Security > Users, "Registered MFA Methods")
   removes all their passkeys too.
+- **The first passkey comes with recovery codes.** A member who adds a passkey on the offer or in their
+  profile and has no recovery codes yet gets a set straight away, shown once with "Copy codes",
+  "Download" and "I have saved them", as the MFA screen shows them after a first method. Without them, a
+  member whose only method is that passkey could not sign in after losing it: the password login and
+  the password reset both ask for the second factor ([section 9](#9-mfa-for-members-without-cms-access)).
+  A member who already has recovery codes never gets a second set this way.
 - **Offered once after a password login** to a member without a passkey that can sign in on its own,
   on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
@@ -546,6 +569,36 @@ Restruct\MFABundle\Passkey\PasskeyLogin:
 
 A project that replaces `SilverStripe\MFA\Service\EnforcementManager` with its own class must extend
 `Restruct\MFABundle\Service\EnforcementManager` to keep the rule above for incomplete MFA setups.
+
+### 9. MFA for members without CMS access
+
+Upstream asks for MFA only from members with CMS access (`EnforcementManager.requires_admin_access`,
+true by default): for anyone else it skips MFA before looking at their methods. Since 1.12 the bundle
+asks **every member who has a registered MFA method** for it after a password login, CMS access or
+not, and they confirm with any of their methods: a passkey, an authenticator app or a recovery code.
+A front-end member who set up a passkey (offered to them after login since 1.11) therefore no longer
+signs in with the password alone.
+
+- **Members without a method are not affected.** They get no setup prompt and no MFA step, so nothing
+  changes on a front-end site until a member opts in by adding a passkey. CMS members get upstream's
+  rules as before (MFA required with the grace period, [section 4](#4-mfa-requirement-enabled-by-default)).
+- **Email is not a second factor here**, by design: there is no "send me a code" method.
+- **A trusted browser still skips the step** when [section 7](#7-remember-a-device-for-30-days-optional-opt-in)
+  is enabled. A passkey login is unchanged: the passkey is both factors.
+- **Recovery.** The MFA screen and the passkey offer both give the member recovery codes with their
+  first method ([section 8](#8-sign-in-with-a-passkey-on-by-default)). A member who lost their passkey
+  signs in with email, password and a recovery code. A member who has neither left needs an
+  administrator, who deletes all their methods, the recovery codes included, under Security > Users,
+  "Registered MFA Methods" (or sends upstream's account reset email); the member then signs in with
+  the password alone again. Deleting only the passkey leaves the recovery codes as their one method,
+  and the MFA step then asks them to set up a new method after the code.
+- **Managing methods outside the CMS is not possible yet.** Members without CMS access cannot see or
+  change their methods or recovery codes (for example "Reset codes" after using several): upstream's
+  method list lives in the CMS profile only (upstream's `docs/en/09_broadening-the-scope-of-mfa.md`
+  says the same). Until a front-end page exists, an administrator handles it as above.
+
+`requires_admin_access` keeps its meaning for members without a method. Setting it to `false` brings
+every member into upstream's rules, including the setup prompt and the grace period.
 
 ## Configuration Reference
 
@@ -605,6 +658,7 @@ Override these if you use a custom URL segment or external help pages.
 | Setting | Class | Default | Description |
 |---------|-------|---------|-------------|
 | `required_mfa_methods` | `EnforcementManager` | 1 | Minimum methods required |
+| `requires_admin_access` | `EnforcementManager` | true | Upstream: only members with CMS access are asked to set up MFA. Since 1.12 a member who has a method is asked for it regardless ([section 9](#9-mfa-for-members-without-cms-access)) |
 
 ## Troubleshooting
 

@@ -1,0 +1,44 @@
+# Members with and without CMS access, each with and without a registered MFA method. Upstream's
+# EnforcementManager.requires_admin_access (true by default) leaves a member without CMS access out of
+# MFA altogether; the bundle asks every member who registered a method (mic, 2026-12-14).
+SilverStripe\Security\Group:
+  editors:
+    Title: Editors
+    Code: enforcement-editors
+
+SilverStripe\Security\Permission:
+  editors-cms:
+    Code: CMS_ACCESS_LeftAndMain
+    Group: =>SilverStripe\Security\Group.editors
+
+SilverStripe\MFA\Model\RegisteredMethod:
+  editor-totp:
+    MethodClassName: "SilverStripe\\TOTP\\Method"
+  editor-backup:
+    MethodClassName: "SilverStripe\\MFA\\BackupCode\\Method"
+  visitor-totp:
+    MethodClassName: "SilverStripe\\TOTP\\Method"
+  # upstream completes a login only for a member who also has the backup method (hasCompletedRegistration)
+  visitor-backup:
+    MethodClassName: "SilverStripe\\MFA\\BackupCode\\Method"
+
+SilverStripe\Security\Member:
+  editorWithMethod:
+    Email: editor-with@example.com
+    Password: Original-Passw0rd-Editor
+    Groups: =>SilverStripe\Security\Group.editors
+    RegisteredMFAMethods: =>SilverStripe\MFA\Model\RegisteredMethod.editor-totp,=>SilverStripe\MFA\Model\RegisteredMethod.editor-backup
+    DefaultRegisteredMethodID: =>SilverStripe\MFA\Model\RegisteredMethod.editor-totp
+  editorWithoutMethod:
+    Email: editor-without@example.com
+    Password: Original-Passw0rd-Editor
+    Groups: =>SilverStripe\Security\Group.editors
+  # No group: no CMS access
+  visitorWithMethod:
+    Email: visitor-with@example.com
+    Password: Original-Passw0rd-Visitor
+    RegisteredMFAMethods: =>SilverStripe\MFA\Model\RegisteredMethod.visitor-totp,=>SilverStripe\MFA\Model\RegisteredMethod.visitor-backup
+    DefaultRegisteredMethodID: =>SilverStripe\MFA\Model\RegisteredMethod.visitor-totp
+  visitorWithoutMethod:
+    Email: visitor-without@example.com
+    Password: Original-Passw0rd-Visitor

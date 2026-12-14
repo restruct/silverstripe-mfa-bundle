@@ -49,6 +49,7 @@
    as login-forms does for its own .message. The "No passkey yet?" line too: uncapped it widened the
    login card to ~440px */
 .passkey-offer__body,
+.passkey-offer .passkey-codes,
 .passkey-offer .Actions,
 .passkey-login__help,
 .passkey-login__message {
@@ -75,4 +76,30 @@
 .passkey-list__note {
     color: #6c757d;
     font-size: 0.8125rem;
+}
+
+/* Recovery codes with the first passkey (BackupCodes.ss): two columns of fixed-width codes, as the
+   MFA flow's own recovery codes screen lists them */
+.passkey-codes {
+    margin: 0.75rem 0;
+}
+
+.passkey-codes__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem 1rem;
+    margin: 0.75rem 0;
+    padding: 0.75rem 1rem;
+    list-style: none;
+    font-family: SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.9375rem;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 0.25rem;
+}
+
+.passkey-codes__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
 }
