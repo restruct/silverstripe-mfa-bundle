@@ -10,12 +10,19 @@ use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\Session;
+use SilverStripe\Core\Config\Config;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
+use SilverStripe\MFA\BackupCode\Method as BackupCodeMethod;
+use SilverStripe\MFA\Model\RegisteredMethod;
+use SilverStripe\MFA\Service\BackupCodeGenerator;
+use SilverStripe\MFA\State\BackupCode;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Group;
 use SilverStripe\Security\LoginAttempt;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Permission;
+use SilverStripe\Security\SudoMode\SudoModeServiceInterface;
 use SilverStripe\SiteConfig\SiteConfig;
 
 /**
@@ -228,6 +235,79 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertStringNotContainsString('data-passkey-login', $body);
     }
 
+    public function testTheFirstPasskeyFromTheOfferComesWithRecoveryCodesShownOnce()
+    {
+        # mic, 2026-12-14: a member who gets their first method outside the MFA flow also gets recovery
+        # codes, or losing that passkey would lock them out (the password reset asks for the MFA check)
+        $member = Member::create(['Email' => 'firstpasskey@example.test', 'FirstName' => 'First']);
+        $member->write();
+        $this->logInAs($member);
+        # The offer after a password login: allowed by the fresh login, not by sudo mode
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+
+        $result = $this->registerPasskey(new SoftAuthenticator());
+        $codes = $result['backupCodes'] ?? null;
+        $this->assertIsArray($codes, 'the recovery codes come with the first passkey');
+        $this->assertCount((int) Config::inst()->get(BackupCodeGenerator::class, 'backup_code_count'), $codes);
+        $stored = $this->backupMethodOf($member);
+        $this->assertNotNull($stored, 'registered as the backup method');
+        foreach ($codes as $code) {
+            $this->assertStringNotContainsString($code, (string) $stored->Data, 'stored hashed only');
+        }
+        $this->assertTrue($this->isBackupCodeOf($member, $codes[0]), 'a code shown is one of the member\'s');
+
+        # Shown once: another passkey gets no new set, and the stored set stays as it was
+        $data = $stored->Data;
+        $result = $this->registerPasskey(new SoftAuthenticator());
+        $this->assertCount(2, $result['passkeys'], 'control: the second passkey was added');
+        $this->assertArrayNotHasKey('backupCodes', $result);
+        $this->assertSame($data, $this->backupMethodOf($member)->Data);
+    }
+
+    public function testTheFirstPasskeyFromTheProfileComesWithRecoveryCodes()
+    {
+        $member = Member::create(['Email' => 'profilepasskey@example.test', 'FirstName' => 'Profile']);
+        $member->write();
+        $this->logInAs($member);
+        # The CMS profile's list: allowed by sudo mode, long after the login
+        Injector::inst()->get(SudoModeServiceInterface::class)->activate($this->session());
+
+        $result = $this->registerPasskey(new SoftAuthenticator());
+        $this->assertNotEmpty($result['backupCodes'] ?? null);
+        $this->assertTrue($this->isBackupCodeOf($member, $result['backupCodes'][0]));
+    }
+
+    public function testAMemberWithRecoveryCodesGetsNoNewSet()
+    {
+        $member = Member::create(['Email' => 'hascodes@example.test', 'FirstName' => 'Has']);
+        $member->write();
+        foreach (['SilverStripe\\TOTP\\Method' => '{}', BackupCodeMethod::class => '["kept"]'] as $class => $data) {
+            $method = RegisteredMethod::create(['MethodClassName' => $class, 'Data' => $data]);
+            $method->write();
+            $member->RegisteredMFAMethods()->add($method);
+        }
+        $this->logInAs($member);
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+
+        $result = $this->registerPasskey(new SoftAuthenticator());
+        $this->assertCount(1, $result['passkeys'], 'control: the passkey was added');
+        $this->assertArrayNotHasKey('backupCodes', $result);
+        $this->assertSame('["kept"]', $this->backupMethodOf($member)->Data);
+    }
+
+    public function testAPasskeyWithoutRecoveryCodesGetsThemWithTheNextOne()
+    {
+        # A member who added a passkey on 1.11, before passkeys came with recovery codes
+        [$member] = $this->memberWithPasskey('legacy@example.test');
+        $this->assertNull($this->backupMethodOf($member), 'control: no recovery codes yet');
+        $this->logInAs($member);
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+
+        $result = $this->registerPasskey(new SoftAuthenticator());
+        $this->assertNotEmpty($result['backupCodes'] ?? null);
+        $this->assertTrue($this->isBackupCodeOf($member, $result['backupCodes'][0]));
+    }
+
     public function testAnonymousCannotManage()
     {
         $response = $this->post('Security/passkeyregisteroptions', []);
@@ -289,6 +369,41 @@ class PasskeyEndpointTest extends FunctionalTest
         $service = PasskeyService::singleton();
         $service->register($member, $authenticator->create($service->registrationOptions($member, $session)), $session);
         return [$member, $authenticator];
+    }
+
+    /**
+     * Add a passkey for the signed-in member through the endpoints, as the offer and the profile do.
+     */
+    private function registerPasskey(SoftAuthenticator $authenticator): array
+    {
+        $options = $this->postJson('Security/passkeyregisteroptions');
+        return $this->postJson('Security/passkeyregister', [
+            'Credential' => json_encode($authenticator->create($options)),
+        ]);
+    }
+
+    private function backupMethodOf(Member $member): ?RegisteredMethod
+    {
+        return RegisteredMethod::get()->filter([
+            'MemberID' => $member->ID,
+            'MethodClassName' => BackupCodeMethod::class,
+        ])->first();
+    }
+
+    /**
+     * Whether a plain code matches one of the member's stored recovery codes, checked as upstream's
+     * BackupCode VerifyHandler checks it (without using it up).
+     */
+    private function isBackupCodeOf(Member $member, string $code): bool
+    {
+        $stored = $this->backupMethodOf($member);
+        foreach (json_decode((string) $stored?->Data, true) ?: [] as $candidate) {
+            $data = json_decode((string) $candidate, true) ?: [];
+            if (BackupCode::create($code, $data['hash'] ?? '', $data['algorithm'] ?? '', $data['salt'] ?? '')->isValid()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function postJson(string $url, array $data = []): array
