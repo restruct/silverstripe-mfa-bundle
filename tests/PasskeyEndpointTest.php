@@ -154,6 +154,24 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertCount(1, PasskeyCredentials::forMember($member)->describe(), 'still stored');
     }
 
+    public function testAPasskeyLoginDoesNotInheritAnotherLoginsFreshWindow()
+    {
+        # Someone signed in with a password on this browser session (the fresh window that allows
+        # changing passkeys without sudo mode), then someone signs in with a passkey without logging out
+        # first. The window belonged to the password login, not to the passkey member.
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        [$member, $authenticator] = $this->memberWithPasskey('inherit@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'));
+
+        $ref = PasskeyCredentials::forMember($member)->describe()[0]['ref'];
+        $response = $this->post('Security/passkeyupdate', ['Ref' => $ref, 'Name' => 'Mine now']);
+        $this->assertSame(403, $response->getStatusCode());
+    }
+
     public function testAnonymousCannotManage()
     {
         $response = $this->post('Security/passkeyregisteroptions', []);

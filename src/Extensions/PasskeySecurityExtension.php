@@ -108,6 +108,9 @@ class PasskeySecurityExtension extends Extension
         $handler = Injector::inst()->get(MemberAuthenticator::class)->getLoginHandler($this->getOwner()->Link('login/default'));
         $handler->setRequest($request);
         $session->set(static::SESSION_PASSKEY_LOGIN, true);
+        # The fresh window (changing passkeys without sudo mode) belongs to the password login that opened
+        # it; a passkey login on the same session, possibly by someone else, never inherits it
+        $session->clear(static::SESSION_FRESH_LOGIN);
         try {
             $handler->performLogin($member, $request->postVar('Remember') ? ['Remember' => 1] : [], $request);
             $member->registerSuccessfulLogin();
