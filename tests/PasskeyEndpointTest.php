@@ -3,6 +3,7 @@
 namespace Restruct\MFABundle\Tests;
 
 use Restruct\MFABundle\Extensions\PasskeySecurityExtension;
+use Restruct\MFABundle\Model\TrustedDevice;
 use Restruct\MFABundle\Passkey\PasskeyCredentials;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
@@ -170,6 +171,47 @@ class PasskeyEndpointTest extends FunctionalTest
         $ref = PasskeyCredentials::forMember($member)->describe()[0]['ref'];
         $response = $this->post('Security/passkeyupdate', ['Ref' => $ref, 'Name' => 'Mine now']);
         $this->assertSame(403, $response->getStatusCode());
+    }
+
+    public function testUnsafeBackURLsAreIgnored()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('unsafe@example.test');
+        foreach (['//evil.example/', '/\\evil.example/', 'javascript:alert(1)', 'https://evil.example/admin'] as $backURL) {
+            $options = $this->postJson('Security/passkeyloginoptions');
+            $result = $this->postJson('Security/passkeylogin', [
+                'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+                'BackURL' => $backURL,
+            ]);
+            $this->assertStringNotContainsString('evil.example', $result['redirect'], $backURL);
+            $this->assertStringNotContainsString('javascript', $result['redirect'], $backURL);
+            $this->logOut();
+        }
+    }
+
+    public function testAPasskeyLoginNeverTrustsTheDevice()
+    {
+        # mic, 2026-12-14: only a passed MFA check after a password can trust a browser
+        TrustedDevice::config()->set('enabled', true);
+        [$member, $authenticator] = $this->memberWithPasskey('trust@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+            TrustedDevice::formFieldName() => '1',
+        ]);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'));
+        $this->assertSame(0, TrustedDevice::get()->filter('MemberID', $member->ID)->count());
+    }
+
+    public function testCmsReLoginFormStaysPasswordOnly()
+    {
+        # mic, 2026-12-14: the CMS "session expired" modal (CMSSecurity) gets no passkey button
+        # The modal opens CMSSecurity with the expired member's temp ID (CMSSecurity::getTargetMember())
+        $member = Member::create(['Email' => 'relogin@example.test', 'FirstName' => 'Re']);
+        $member->regenerateTempID();
+        $member->write();
+        $body = (string) $this->get('CMSSecurity/login?tempid=' . urlencode((string) $member->TempIDHash))->getBody();
+        $this->assertStringContainsString('Password', $body, 'control: the CMS login form rendered');
+        $this->assertStringNotContainsString('data-passkey-login', $body);
     }
 
     public function testAnonymousCannotManage()
