@@ -62,7 +62,8 @@ test('offer after login, set up a passkey, then sign in with it alone', async ({
     await expect(v.page.getByRole('heading', { name: 'Sign in faster with a passkey' })).toBeVisible();
 
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
-    // Registered: on to where the login was going
+    // The first passkey comes with recovery codes (mic, 2026-12-14); saved, on to where the login was going
+    await v.page.getByRole('button', { name: 'I have saved them' }).click();
     await expect(v.page).not.toHaveURL(/passkeyoffer/);
 
     // Signed out (the session cookie gone), the passkey is the whole login
@@ -73,10 +74,11 @@ test('offer after login, set up a passkey, then sign in with it alone', async ({
     await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
     await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
 
-    // Signing in with the password again: no second offer, the member has a passkey now
+    // Signing in with the password again: no second offer, the member has a passkey now; and since
+    // they have a method, the MFA step asks for it (mic, 2026-12-14)
     await v.page.context().clearCookies();
     await passwordLogin(v.page, 'mfab-passkey-1@example.com');
-    await expect(v.page).not.toHaveURL(/passkeyoffer/);
+    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
     await v.done();
 });
 
@@ -86,6 +88,8 @@ test('a saved passkey signs in from the email field\'s autofill', async ({ brows
     await passwordLogin(v.page, 'mfab-passkey-3@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
+    // The first passkey comes with recovery codes (mic, 2026-12-14)
+    await v.page.getByRole('button', { name: 'I have saved them' }).click();
     await expect(v.page).not.toHaveURL(/passkeyoffer/);
 
     // Opening the login page offers the passkey in the autofill; the virtual authenticator picks it
@@ -157,6 +161,8 @@ test('a passkey app that does not verify the person is told so, and does not sig
     await passwordLogin(v.page, 'mfab-passkey-4@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
+    // The first passkey comes with recovery codes (mic, 2026-12-14)
+    await v.page.getByRole('button', { name: 'I have saved them' }).click();
     await expect(v.page).not.toHaveURL(/passkeyoffer/);
 
     // Now as a password manager set to unlock without any check: it answers the sign-in itself and
