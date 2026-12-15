@@ -3,8 +3,10 @@
 namespace Restruct\MFABundle\Tests;
 
 use Restruct\MFABundle\Extensions\PasskeySecurityExtension;
+use Restruct\MFABundle\Forms\PasskeyListField;
 use Restruct\MFABundle\Model\TrustedDevice;
 use Restruct\MFABundle\Passkey\PasskeyCredentials;
+use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
@@ -116,6 +118,101 @@ class PasskeyEndpointTest extends FunctionalTest
         ]);
         $this->assertSame(400, $response->getStatusCode());
         $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    // --- WebAuthn Signal API (README "Passkeys the site no longer knows")
+
+    /**
+     * A passkey this site does not know (never registered, removed, or its member deleted) gets the same
+     * status and message as every other failure, plus unknownCredential, so the page can tell the browser
+     * (PublicKeyCredential.signalUnknownCredential()). It says nothing beyond the credential the caller sent:
+     * an unknown member gets it as well, so it cannot be used to find members by user handle.
+     */
+    public function testAnUnknownPasskeyGetsTheUniformMessageAndAHint()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('signal-known@example.test', true);
+        $uniform = PasskeyException::loginFailed()->getMessage();
+
+        # Unknown credential for an existing member
+        $stranger = new SoftAuthenticator();
+        $body = $this->failedPasskeyLogin($stranger, (string) $member->ID);
+        $this->assertSame($uniform, $body['error']);
+        $this->assertTrue($body['unknownCredential'] ?? false, 'unknown credential');
+
+        # Unknown member (no such ID): the same answer
+        $body = $this->failedPasskeyLogin($stranger, '987654');
+        $this->assertSame(['error' => $uniform, 'unknownCredential' => true], $body, 'unknown member: the same');
+
+        # A known passkey whose signature fails: the uniform message, no hint
+        $impostor = new SoftAuthenticator();
+        $impostor->credentialId = $authenticator->credentialId;
+        $body = $this->failedPasskeyLogin($impostor, (string) $member->ID);
+        $this->assertSame(['error' => $uniform], $body, 'a known credential: no hint');
+
+        # Switched off: no hint
+        PasskeyLogin::config()->set('signal_credentials', false);
+        $body = $this->failedPasskeyLogin($stranger, (string) $member->ID);
+        $this->assertSame(['error' => $uniform], $body, 'signal_credentials: false');
+        $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    /**
+     * After a passkey login the member is authenticated: the answer carries their accepted credential IDs
+     * and user details for signalAllAcceptedCredentials() and signalCurrentUserDetails().
+     */
+    public function testASignedInMemberGetsTheirAcceptedPasskeys()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('signal-login@example.test', true);
+        $second = new SoftAuthenticator();
+        $session = new Session([]);
+        $service = PasskeyService::singleton();
+        $service->register($member, $second->create($service->registrationOptions($member, $session)), $session);
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $result = $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $signal = $result['signal'] ?? null;
+        $this->assertIsArray($signal);
+        $this->assertSame('localhost', $signal['rpId']);
+        $this->assertSame(SoftAuthenticator::b64url((string) $member->ID), $signal['userId']);
+        $expected = [SoftAuthenticator::b64url($authenticator->credentialId), SoftAuthenticator::b64url($second->credentialId)];
+        sort($expected);
+        $actual = $signal['allAcceptedCredentialIds'];
+        sort($actual);
+        $this->assertSame($expected, $actual);
+        $this->assertSame('Test', $signal['name']);
+        $this->assertSame('Test', $signal['displayName']);
+
+        # Removed in the profile: the answer lists only what is left
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        $ref = base64_encode($second->credentialId);
+        $removed = $this->postJson('Security/passkeyremove', ['Ref' => $ref]);
+        $this->assertSame([SoftAuthenticator::b64url($authenticator->credentialId)], $removed['signal']['allAcceptedCredentialIds']);
+
+        PasskeyLogin::config()->set('signal_credentials', false);
+        $this->assertArrayNotHasKey('signal', $this->postJson('Security/passkeyupdate', ['Ref' => base64_encode($authenticator->credentialId), 'Name' => 'Mine']));
+    }
+
+    /**
+     * The profile's passkey list carries the same details for the page to signal on load (an administrator
+     * may have deleted the member's passkeys, or an MFA reset replaced them); a member without a name is
+     * named by their email, as at registration.
+     */
+    public function testTheProfileListCarriesTheSignalDetails()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('signal-profile@example.test', true);
+        $member->FirstName = null;
+        $member->write();
+        $this->logInAs($member);
+        $field = PasskeyListField::create('Passkeys', 'Passkeys', $member);
+        $signal = json_decode((string) $field->SignalDetails(), true);
+        $this->assertSame([SoftAuthenticator::b64url($authenticator->credentialId)], $signal['allAcceptedCredentialIds']);
+        $this->assertSame('signal-profile@example.test', $signal['name']);
+        $this->assertStringContainsString('data-signal=', (string) $field->Field());
+
+        PasskeyLogin::config()->set('signal_credentials', false);
+        $this->assertNull($field->SignalDetails());
     }
 
     public function testIncompleteMfaRegistrationGoesThroughThePasswordLogin()
@@ -618,6 +715,16 @@ class PasskeyEndpointTest extends FunctionalTest
             }
         }
         return false;
+    }
+
+    private function failedPasskeyLogin(SoftAuthenticator $authenticator, string $userHandle): array
+    {
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $response = $this->post('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, $userHandle)),
+        ]);
+        $this->assertSame(400, $response->getStatusCode(), (string) $response->getBody());
+        return json_decode((string) $response->getBody(), true);
     }
 
     private function postJson(string $url, array $data = []): array
