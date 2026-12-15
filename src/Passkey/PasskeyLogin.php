@@ -57,11 +57,31 @@ class PasskeyLogin
     private static int $fresh_login_minutes = 10;
 
     /**
+     * Tell the browser which passkeys this site knows (WebAuthn Signal API), so a password manager can
+     * hide or drop one the site deleted: signalUnknownCredential() after a passkey login with a passkey the
+     * site does not know, signalAllAcceptedCredentials() and signalCurrentUserDetails() for a signed-in
+     * member (after a passkey login, on their profile). Feature-detected in the browser and never waited
+     * for. Switch it off where another application on the same host name (the relying party ID) has
+     * passkeys of its own: those are "unknown" here. README "Passkeys the site no longer knows".
+     *
+     * @config
+     */
+    private static bool $signal_credentials = true;
+
+    /**
      * The webauthn-lib release that fixes the advisories against 4.x and early 5.x. The passkey login
      * puts the library's parser in front of anonymous visitors (the second-factor method only runs it
      * after a correct password), so the feature stays off on anything older.
      */
     public const MIN_WEBAUTHN_LIB = '5.3.13';
+
+    /**
+     * Whether the passkey answers carry the details for the WebAuthn Signal API (signal_credentials).
+     */
+    public static function signalsEnabled(): bool
+    {
+        return static::isAvailable() && (bool) static::config()->get('signal_credentials');
+    }
 
     public static function isEnabled(): bool
     {

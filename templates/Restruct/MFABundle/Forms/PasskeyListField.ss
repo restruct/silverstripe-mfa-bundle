@@ -5,6 +5,8 @@
      data-options-url="$SecurityLink('passkeyregisteroptions').ATT" data-register-url="$SecurityLink('passkeyregister').ATT"
      data-update-url="$SecurityLink('passkeyupdate').ATT" data-remove-url="$SecurityLink('passkeyremove').ATT"
      data-readonly="<% if $isReadonly %>1<% end_if %>"
+     <%-- WebAuthn Signal API: the passkeys this site knows, signalled on load (passkey-admin.js) --%>
+     <% if $SignalDetails %>data-signal="$SignalDetails.ATT"<% end_if %>
      data-msg-cancelled="<%t Restruct\MFABundle\Passkey.SETUP_CANCELLED 'Setting up the passkey was cancelled.' %>"
      data-msg-failed="<%t Restruct\MFABundle\Passkey\PasskeyException.REGISTRATION_FAILED 'The passkey could not be added. Please try again.' %>"
      data-msg-confirm-remove="<%t Restruct\MFABundle\Passkey.CONFIRM_REMOVE 'Remove this passkey? You can no longer sign in with it.' %>"

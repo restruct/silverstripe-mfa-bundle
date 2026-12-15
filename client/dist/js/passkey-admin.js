@@ -18,6 +18,11 @@
                 if (passkey && passkey.supported() && !this.data('readonly')) {
                     this.find('.passkey-list__add').prop('hidden', false);
                 }
+                // WebAuthn Signal API: the passkeys this site still knows for the member (an administrator
+                // may have deleted some, or an MFA reset replaced them). jQuery's data() has parsed the JSON.
+                if (passkey && passkey.signalAccepted && this.data('signal')) {
+                    passkey.signalAccepted(this.data('signal'));
+                }
             },
 
             onunmatch: function () {
@@ -85,6 +90,7 @@
                     });
                 }).then(function (body) {
                     list.render(body.passkeys);
+                    passkey.signalAccepted(body.signal);
                     // Recovery codes with the member's first method (BackupCodeIssuer): shown once, here
                     passkey.showCodes(list.find('.passkey-codes')[0], body.backupCodes);
                 }).catch(function (error) {
@@ -130,6 +136,8 @@
                 window.MFABundlePasskey.post(list.data('updateUrl'), list[0], { Ref: row.data('ref'), Name: name })
                     .then(function (body) {
                         list.render(body.passkeys);
+                        // What the site knows now (WebAuthn Signal API): a removed passkey drops out
+                        window.MFABundlePasskey.signalAccepted(body.signal);
                     }).catch(function (error) {
                         list.fail(error, ' ');
                     });
@@ -147,6 +155,8 @@
                 window.MFABundlePasskey.post(list.data('removeUrl'), list[0], { Ref: row.data('ref') })
                     .then(function (body) {
                         list.render(body.passkeys);
+                        // What the site knows now (WebAuthn Signal API): a removed passkey drops out
+                        window.MFABundlePasskey.signalAccepted(body.signal);
                     }).catch(function (error) {
                         list.fail(error, ' ');
                     });

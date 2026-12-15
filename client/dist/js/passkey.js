@@ -6,6 +6,8 @@
 // - [data-passkey-offer]: "Set up a passkey" on the offer after a password login
 //   (PasskeySecurityExtension::passkeyoffer()). When the passkey is the member's first method, the
 //   register answer carries recovery codes (backupCodes), shown here once before the page moves on.
+// - WebAuthn Signal API: tells the browser which passkeys the site knows, so a password manager can hide
+//   one the site deleted (signal* below). Feature-detected, never waited on for long, never in the way.
 //
 // Plain script, no build step: these pages are rendered by login-forms without a JS framework, and the
 // bundle ships its assets as authored (client/dist holds them as is).
@@ -100,6 +102,8 @@
                         // Marked, so only the server's own (translated) message is shown to the person
                         var error = new Error(body.error || '');
                         error.fromServer = true;
+                        // The whole answer, for hints next to the message (unknownCredential)
+                        error.body = body;
                         throw error;
                     }
                     return body;
@@ -126,6 +130,70 @@
         message.hidden = !text;
     }
 
+    // --- WebAuthn Signal API ------------------------------------------------------------------------
+    //
+    // PublicKeyCredential.signalUnknownCredential(), signalAllAcceptedCredentials() and
+    // signalCurrentUserDetails() (WebAuthn Level 3): Chrome 132+, Safari 26+, not Firefox (MDN browser
+    // compat data, 2026-12-15). Each is called only where the browser has it, and a refusal is ignored:
+    // the promise says nothing about what the password manager did, and no flow waits for it.
+
+    function callSignal(name, options) {
+        var api = window.PublicKeyCredential;
+        if (!api || typeof api[name] !== 'function') {
+            return Promise.resolve();
+        }
+        try {
+            return Promise.resolve(api[name](options)).catch(function () {
+                // A SecurityError (rpId) or TypeError (encoding) changes nothing for the person
+            });
+        } catch (e) {
+            return Promise.resolve();
+        }
+    }
+
+    // After a passkey login the server did not know the passkey for (its answer's unknownCredential):
+    // only the relying party and the credential the browser itself just offered
+    function signalUnknown(rpId, credentialId) {
+        if (!rpId || !credentialId) {
+            return Promise.resolve();
+        }
+        return callSignal('signalUnknownCredential', { rpId: rpId, credentialId: credentialId });
+    }
+
+    // For a signed-in member (the server's signal details, PasskeyCredentials::signalDetails()): every
+    // passkey the site still knows for them, and their current name
+    function signalAccepted(details) {
+        if (!details || !details.rpId || !details.userId || !details.allAcceptedCredentialIds) {
+            return Promise.resolve();
+        }
+        return Promise.all([
+            callSignal('signalAllAcceptedCredentials', {
+                rpId: details.rpId,
+                userId: details.userId,
+                allAcceptedCredentialIds: details.allAcceptedCredentialIds
+            }),
+            callSignal('signalCurrentUserDetails', {
+                rpId: details.rpId,
+                userId: details.userId,
+                name: details.name,
+                displayName: details.displayName
+            })
+        ]);
+    }
+
+    // A navigation right away could cut the browser off: wait for the signals, at most a moment
+    function signalThen(promise, next) {
+        var done = false;
+        var go = function () {
+            if (!done) {
+                done = true;
+                next();
+            }
+        };
+        promise.then(go, go);
+        window.setTimeout(go, 500);
+    }
+
     function supported() {
         return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.get);
     }
@@ -137,7 +205,8 @@
         var form = block.closest('form');
         var conditional = null;
 
-        function finish(credential) {
+        // rpId: the one the login options named (the server's relying party), for the Signal API
+        function finish(credential, rpId) {
             // Signing in: no second attempt from the button while this one completes (the page's
             // SecurityID changes with the login)
             if (button) {
@@ -149,7 +218,16 @@
                 Remember: remember && remember.checked ? '1' : '',
                 BackURL: block.dataset.backUrl || ''
             }).then(function (body) {
-                window.location.assign(body.redirect || '/');
+                signalThen(signalAccepted(body.signal), function () {
+                    window.location.assign(body.redirect || '/');
+                });
+            }, function (error) {
+                // A passkey the site does not know (removed, or its account deleted): let the password
+                // manager know, then fail as any other attempt does
+                if (error && error.body && error.body.unknownCredential) {
+                    signalUnknown(rpId, credential.id);
+                }
+                throw error;
             });
         }
 
@@ -185,7 +263,9 @@
                 // see. Before that the request runs unasked, on page load, so its failures stay silent (a
                 // browser without a passkey store rejects it at once)
                 var picked = false;
+                var rpId = null;
                 post(block.dataset.optionsUrl, block).then(function (options) {
+                    rpId = options.rpId;
                     return navigator.credentials.get({
                         publicKey: requestOptions(options),
                         mediation: 'conditional',
@@ -194,7 +274,7 @@
                 }).then(function (credential) {
                     if (credential) {
                         picked = true;
-                        return finish(credential);
+                        return finish(credential, rpId);
                     }
                 }).catch(function (error) {
                     if (picked) {
@@ -215,9 +295,13 @@
                     conditional.abort();
                     conditional = null;
                 }
+                var rpId = null;
                 post(block.dataset.optionsUrl, block).then(function (options) {
+                    rpId = options.rpId;
                     return navigator.credentials.get({ publicKey: requestOptions(options) });
-                }).then(finish).catch(function (error) {
+                }).then(function (credential) {
+                    return finish(credential, rpId);
+                }).catch(function (error) {
                     fail(error, true);
                 });
             });
@@ -354,7 +438,8 @@
         showCodes: showCodes,
         hideCodes: hideCodes,
         copyCodes: copyCodes,
-        downloadCodes: downloadCodes
+        downloadCodes: downloadCodes,
+        signalAccepted: signalAccepted
     };
 
     function init() {

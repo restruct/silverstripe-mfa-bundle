@@ -408,3 +408,138 @@ test('the first passkey in the CMS profile comes with recovery codes', async ({ 
     await expect(list.locator('tbody tr')).toHaveCount(0);
     await v.done();
 });
+
+// --- WebAuthn Signal API (README "Passkeys the site no longer knows") ---
+// Chrome 132+ has the three static methods; these specs replace them with recorders (kept in
+// localStorage, so a record survives the page change of a login), or remove them, to check what
+// passkey.js and passkey-admin.js call and that nothing depends on them.
+
+type SignalCall = { name: string; options: Record<string, unknown> };
+
+async function recordSignals(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const api = (window as any).PublicKeyCredential;
+        for (const name of ['signalUnknownCredential', 'signalAllAcceptedCredentials', 'signalCurrentUserDetails']) {
+            api[name] = (options: unknown) => {
+                const calls = JSON.parse(localStorage.getItem('mfab-signals') || '[]');
+                calls.push({ name, options });
+                localStorage.setItem('mfab-signals', JSON.stringify(calls));
+                return Promise.resolve();
+            };
+        }
+    });
+}
+
+async function signalCalls(page: Page, name: string): Promise<SignalCall[]> {
+    const calls: SignalCall[] = await page.evaluate(() => JSON.parse(localStorage.getItem('mfab-signals') || '[]'));
+    return calls.filter((call) => call.name === name);
+}
+
+/** standard base64 (as CDP reports credential IDs and user handles) to base64url, as the Signal API takes them */
+function b64url(value: string): string {
+    return value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function adminInProfile(page: Page): Promise<void> {
+    // The admin, through the grace period's "Setup later", as login.setup.ts does
+    await page.goto('/Security/login?BackURL=/admin');
+    await page.locator('input[name="Email"]').fill('admin');
+    await page.locator('input[name="Password"]').fill('admin');
+    await page.locator('[name="action_doLogin"]').click();
+    await page.getByRole('button', { name: 'Setup later' }).click();
+    await expect(page.locator('.cms-menu')).toBeVisible();
+    await ensureSudoMode(page);
+    await page.goto('/admin/myprofile');
+    await expect(page.locator('.passkey-list')).toBeVisible();
+}
+
+test('Signal API: the site tells the browser which passkeys it knows, and which one it does not', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 400/]);
+    const cdp = await v.page.context().newCDPSession(v.page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    });
+    await recordSignals(v.page);
+    v.page.on('dialog', (dialog) => dialog.accept());
+    await adminInProfile(v.page);
+
+    // Added in the profile: the browser is told the full list, with the member's user handle and name
+    const list = v.page.locator('.passkey-list');
+    await list.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(1);
+    const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+    expect(credentials).toHaveLength(1);
+    const credentialId = b64url(credentials[0].credentialId);
+    const userId = b64url(credentials[0].userHandle!);
+    await expect.poll(async () => (await signalCalls(v.page, 'signalAllAcceptedCredentials')).at(-1)?.options).toEqual({
+        rpId: 'localhost',
+        userId,
+        allAcceptedCredentialIds: [credentialId],
+    });
+    const details = (await signalCalls(v.page, 'signalCurrentUserDetails')).at(-1)!.options;
+    expect(details).toMatchObject({ rpId: 'localhost', userId });
+    expect(typeof details.name).toBe('string');
+    const panel = list.locator('.passkey-codes');
+    if (await panel.isVisible()) {
+        await panel.getByRole('button', { name: 'I have saved them' }).click();
+    }
+
+    // Removed: the list without it (an empty list: the site knows no passkey of this member any more)
+    await list.getByRole('button', { name: 'Remove' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(0);
+    await expect.poll(async () => (await signalCalls(v.page, 'signalAllAcceptedCredentials')).at(-1)?.options).toEqual({
+        rpId: 'localhost',
+        userId,
+        allAcceptedCredentialIds: [],
+    });
+
+    // The passkey is still in the authenticator: signing in with it gets the uniform message, and the
+    // browser is told this one credential is unknown (no user handle, no list)
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await v.page.goto('/Security/login');
+    await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'That passkey could not be used to sign in. Try again, or use your email and password.'
+    );
+    await expect.poll(async () => (await signalCalls(v.page, 'signalUnknownCredential')).map((call) => call.options)).toEqual([
+        { rpId: 'localhost', credentialId },
+    ]);
+    await v.done();
+});
+
+test('Signal API absent (Firefox, older browsers): adding, removing and a failed passkey login work as before', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 400/]);
+    await addVirtualAuthenticator(v.page);
+    await v.page.addInitScript(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const api = (window as any).PublicKeyCredential;
+        for (const name of ['signalUnknownCredential', 'signalAllAcceptedCredentials', 'signalCurrentUserDetails']) {
+            Object.defineProperty(api, name, { value: undefined, configurable: true, writable: true });
+        }
+    });
+    v.page.on('dialog', (dialog) => dialog.accept());
+    await adminInProfile(v.page);
+    expect(await v.page.evaluate(() => typeof PublicKeyCredential.signalAllAcceptedCredentials)).toBe('undefined');
+
+    const list = v.page.locator('.passkey-list');
+    await list.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(1);
+    const panel = list.locator('.passkey-codes');
+    if (await panel.isVisible()) {
+        await panel.getByRole('button', { name: 'I have saved them' }).click();
+    }
+    await list.getByRole('button', { name: 'Remove' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(0);
+
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await v.page.goto('/Security/login');
+    await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'That passkey could not be used to sign in. Try again, or use your email and password.'
+    );
+    await v.done();
+});

@@ -114,12 +114,12 @@ class PasskeyService
             }
             $member = Member::get()->byID((int) $userHandle);
             if (!$member) {
-                throw new PasskeyException('Unknown member');
+                throw new PasskeyException('Unknown member', PasskeyException::CODE_UNKNOWN_CREDENTIAL);
             }
             $credentials = PasskeyCredentials::forMember($member);
             $record = $credentials->findRecord($publicKeyCredential->rawId);
             if (!$record) {
-                throw new PasskeyException('Unknown credential');
+                throw new PasskeyException('Unknown credential', PasskeyException::CODE_UNKNOWN_CREDENTIAL);
             }
             # UV preferred here, not required as in loginOptions(): webauthn-lib's own UV refusal throws the
             # same exception class as every other assertion failure, so the missing check could only be
@@ -158,7 +158,10 @@ class PasskeyService
                 throw $e;
             }
             $this->log('Passkey login failed: ' . $e->getMessage());
-            throw PasskeyException::loginFailed($e);
+            # An unknown member or credential keeps its code (for the Signal API hint), with the uniform
+            # message; both are told the same, so a user handle alone never tells whether a member exists
+            $unknown = $e instanceof PasskeyException && $e->getCode() === PasskeyException::CODE_UNKNOWN_CREDENTIAL;
+            throw PasskeyException::loginFailed($e, $unknown ? PasskeyException::CODE_UNKNOWN_CREDENTIAL : 0);
         }
     }
 

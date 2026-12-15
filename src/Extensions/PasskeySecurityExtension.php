@@ -87,7 +87,14 @@ class PasskeySecurityExtension extends Extension
         try {
             $member = PasskeyService::singleton()->verifyLogin($this->credentialFrom($request), $session);
         } catch (PasskeyException $e) {
-            return $this->json(['error' => $e->getMessage()], 400);
+            $body = ['error' => $e->getMessage()];
+            # A passkey this site does not know: the same status and message, plus a hint for the page to
+            # tell the browser (signalUnknownCredential()). It concerns only the credential the caller sent
+            # and is given for an unknown member too, so it tells nobody whether a member exists.
+            if ($e->getCode() === PasskeyException::CODE_UNKNOWN_CREDENTIAL && PasskeyLogin::signalsEnabled()) {
+                $body['unknownCredential'] = true;
+            }
+            return $this->json($body, 400);
         }
 
         # The member's own login restrictions still apply (locked out, a canLogIn() extension, ...)
@@ -125,7 +132,10 @@ class PasskeySecurityExtension extends Extension
             $session->clear(static::SESSION_PASSKEY_LOGIN);
         }
 
-        return $this->json(['redirect' => $this->redirectAfterLogin($member, (string) $request->postVar('BackURL'))]);
+        return $this->json($this->withSignal(
+            ['redirect' => $this->redirectAfterLogin($member, (string) $request->postVar('BackURL'))],
+            $member
+        ));
     }
 
     public function passkeyregisteroptions(HTTPRequest $request): HTTPResponse
@@ -142,7 +152,7 @@ class PasskeySecurityExtension extends Extension
         } catch (PasskeyException $e) {
             return $this->json(['error' => $e->getMessage()], 400);
         }
-        $result = ['passkeys' => PasskeyCredentials::forMember($member)->describe()];
+        $result = $this->withSignal(['passkeys' => PasskeyCredentials::forMember($member)->describe()], $member);
         # A member without recovery codes (this passkey is their first method, or they added one on 1.11)
         # gets a set now, in this one response: passkey.js shows it once, only the hashes are stored.
         # Without codes, losing the passkey would lock them out (mic, 2026-12-14).
@@ -164,7 +174,7 @@ class PasskeySecurityExtension extends Extension
         if (!$credentials->updateMeta((string) $request->postVar('Ref'), ['name' => $name])) {
             return $this->getOwner()->httpError(404);
         }
-        return $this->json(['passkeys' => $credentials->describe()]);
+        return $this->json($this->withSignal(['passkeys' => $credentials->describe()], $member));
     }
 
     public function passkeyremove(HTTPRequest $request): HTTPResponse
@@ -179,7 +189,7 @@ class PasskeySecurityExtension extends Extension
             # The last passkey while MFA is required: kept, and the member is told why
             return $this->json(['error' => $e->getMessage()], 400);
         }
-        return $this->json(['passkeys' => $credentials->describe()]);
+        return $this->json($this->withSignal(['passkeys' => $credentials->describe()], $member));
     }
 
     /**
@@ -375,6 +385,18 @@ class PasskeySecurityExtension extends Extension
             ? 'SilverStripe\\Core\\Validation\\ValidationResult'
             : 'SilverStripe\\ORM\\ValidationResult';
         return $class::create();
+    }
+
+    /**
+     * Adds the signed-in member's passkeys for the WebAuthn Signal API (PasskeyCredentials::signalDetails())
+     * to an answer, while signal_credentials is on.
+     */
+    protected function withSignal(array $data, Member $member): array
+    {
+        if (PasskeyLogin::signalsEnabled()) {
+            $data['signal'] = PasskeyCredentials::forMember($member)->signalDetails();
+        }
+        return $data;
     }
 
     protected function json(array $data, int $status = 200): HTTPResponse
