@@ -8,3 +8,12 @@ SilverStripe\Core\Injector\Injector:
     properties:
       Middlewares:
         MfaBVariant: '%$Restruct\MfaBrowser\MfaBVariantMiddleware'
+---
+Name: mfab-browser-fixture-routes
+After:
+  - '#rootroutes'
+---
+# The admin URLs of this host, for profile.spec.ts (see MfaBAdminUrls)
+SilverStripe\Control\Director:
+  rules:
+    'mfab-admin-urls': 'Restruct\MfaBrowser\MfaBAdminUrls'

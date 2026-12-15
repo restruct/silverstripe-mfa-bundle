@@ -187,7 +187,88 @@ class EnforcementManagerTest extends FunctionalTest
         $this->assertEquals($visitor->ID, $this->session()->get('loggedInAs'));
     }
 
+    // --- MFA for every member: the opt-in (README "MFA for every member", mic 2026-12-15)
+    // A site switches it on with upstream's own setting, requires_admin_access: false. The bundle adds no
+    // flag of its own; these pin down what the opt-in does with the bundle installed.
+
+    public function testOptedInAMemberWithoutCmsAccessOrAMethodGetsTheSetupPrompt(): void
+    {
+        $this->optInEveryMember();
+        $visitor = $this->member('visitorWithoutMethod');
+        $this->assertTrue($this->enforcement()->shouldRedirectToMFA($visitor), 'the setup prompt');
+        $this->assertTrue($this->enforcement()->canSkipMFA($visitor), 'with "Setup later" while MFA is optional');
+
+        $this->assertFalse($this->logIn('visitor-without@example.com'), 'the password alone does not sign in');
+        $this->assertStringContainsString('Security/login/default/mfa', (string) $this->mainSession->lastUrl());
+    }
+
+    public function testOptedInSetupLaterSignsInAndIsNotAskedAgainWhileMfaIsOptional(): void
+    {
+        $this->optInEveryMember();
+        $this->assertFalse($this->logIn('visitor-without@example.com'));
+        $this->get('Security/login/default/mfa/skip');
+        $visitor = $this->member('visitorWithoutMethod');
+        $this->assertEquals($visitor->ID, $this->session()->get('loggedInAs'), '"Setup later" signs in');
+        $this->assertTrue((bool) $visitor->HasSkippedMFARegistration);
+
+        $this->assertTrue($this->logIn('visitor-without@example.com'), 'not asked again: MFA is not required');
+    }
+
+    public function testOptedInTheGracePeriodAsksAtEveryLoginAndAllowsSetupLater(): void
+    {
+        $this->optInEveryMember();
+        $this->setMfaRequired(true, '+30 days');
+        $visitor = $this->member('visitorWithoutMethod');
+        $visitor->HasSkippedMFARegistration = true;
+        $visitor->write();
+        $this->assertTrue($this->enforcement()->shouldRedirectToMFA($visitor), 'asked again, skipped before or not');
+        $this->assertTrue($this->enforcement()->canSkipMFA($visitor));
+    }
+
+    public function testOptedInWithMfaRequiredSetupCannotBeSkipped(): void
+    {
+        $this->optInEveryMember();
+        $visitor = $this->member('visitorWithoutMethod');
+        foreach ([null, '-1 day'] as $grace) {
+            $this->setMfaRequired(true, $grace);
+            $label = $grace ? 'grace period over' : 'no grace period';
+            $this->assertTrue($this->enforcement()->shouldRedirectToMFA($visitor), $label);
+            $this->assertFalse($this->enforcement()->canSkipMFA($visitor), $label);
+        }
+        $this->assertFalse($this->logIn('visitor-without@example.com'));
+        $this->get('Security/login/default/mfa/skip');
+        $this->assertEmpty($this->session()->get('loggedInAs'), '"Setup later" refused');
+    }
+
+    public function testOptedInAMemberWithAMethodStillGetsTheMfaStep(): void
+    {
+        # The 1.12 rule, unchanged by the opt-in
+        $this->optInEveryMember();
+        $visitor = $this->member('visitorWithMethod');
+        $this->assertFalse($this->enforcement()->canSkipMFA($visitor));
+        $this->assertFalse($this->logIn('visitor-with@example.com'));
+        $this->verify('totp', $this->totpCode());
+        $this->assertEquals($visitor->ID, $this->session()->get('loggedInAs'));
+    }
+
+    public function testOptedInAPasskeyAloneSignsInOnlyAfterACompleteSetup(): void
+    {
+        /** @var \Restruct\MFABundle\Service\EnforcementManager $enforcement */
+        $enforcement = $this->enforcement();
+        # Not opted in: MFA does not apply to a member without CMS access, a passkey may be the whole login
+        $this->assertTrue($enforcement->passkeySignInAllowed($this->member('visitorWithoutMethod')));
+
+        $this->optInEveryMember();
+        $this->assertFalse($enforcement->passkeySignInAllowed($this->member('visitorWithoutMethod')), 'setup not complete');
+        $this->assertTrue($enforcement->passkeySignInAllowed($this->member('visitorWithMethod')), 'a method and recovery codes');
+    }
+
     // --- helpers
+
+    private function optInEveryMember(): void
+    {
+        Config::modify()->set(EnforcementManager::class, 'requires_admin_access', false);
+    }
 
     private function enforcement(): EnforcementManager
     {
@@ -200,11 +281,14 @@ class EnforcementManagerTest extends FunctionalTest
         return Member::get()->byID($this->idFromFixture(Member::class, $name));
     }
 
-    private function setMfaRequired(bool $required): void
+    /**
+     * @param string|null $grace relative date of the grace period's end ('+30 days'), or null for none
+     */
+    private function setMfaRequired(bool $required, ?string $grace = null): void
     {
         $config = SiteConfig::current_site_config();
         $config->MFARequired = $required;
-        $config->MFAGracePeriodExpires = null;
+        $config->MFAGracePeriodExpires = $grace ? date('Y-m-d', strtotime($grace)) : null;
         $config->write();
     }
 

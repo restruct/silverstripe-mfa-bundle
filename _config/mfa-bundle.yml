@@ -83,3 +83,15 @@ SilverStripe\Security\MemberAuthenticator\MemberLoginForm:
 SilverStripe\MFA\Model\RegisteredMethod:
   extensions:
     - Restruct\MFABundle\Extensions\RegisteredMethodExtension
+
+# The member's own CMS profile (admin/myprofile) for every signed-in member, not only those with CMS
+# access (upstream: 'CMS_ACCESS'): members without CMS access manage their passkeys, MFA methods and
+# recovery codes there. false = "no section permission needed"; CMSProfileController::canView() still
+# allows only the member's own record, every other admin section stays closed, the menu stays empty,
+# and saving still needs sudo mode. It does not bring anyone into MFA (EnforcementManager looks at the
+# CMS menu, which the profile is not in). README "Your own profile for every member".
+# To close it again, set upstream's value in the project's YAML:
+#   SilverStripe\Admin\CMSProfileController:
+#     required_permission_codes: 'CMS_ACCESS'
+SilverStripe\Admin\CMSProfileController:
+  required_permission_codes: false
