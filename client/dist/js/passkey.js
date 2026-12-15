@@ -3,6 +3,9 @@
 // - [data-passkey-login]: the "Sign in with a passkey" block on the login form
 //   (PasskeyLoginFormExtension). Shown only when the browser supports passkeys; also offers saved
 //   passkeys in the email field's autofill (conditional mediation) where the browser can.
+//   It also fills in [data-passkey-supported] (PasskeySupported), which tells the server this browser
+//   can set up a passkey: a member who may still skip the MFA setup then gets the offer below instead
+//   of upstream's setup prompt (1.15). Left empty, the server keeps upstream's prompt.
 // - [data-passkey-offer]: "Set up a passkey" on the offer after a password login
 //   (PasskeySecurityExtension::passkeyoffer()). When the passkey is the member's first method, the
 //   register answer carries recovery codes (backupCodes), shown here once before the page moves on.
@@ -205,6 +208,12 @@
         var form = block.closest('form');
         var conditional = null;
 
+        // This browser can create a passkey too (the offer after login needs create(), the button get())
+        var flag = block.querySelector('[data-passkey-supported]');
+        if (flag && navigator.credentials.create) {
+            flag.value = '1';
+        }
+
         // rpId: the one the login options named (the server's relying party), for the Signal API
         function finish(credential, rpId) {
             // Signing in: no second attempt from the button while this one completes (the page's
@@ -401,6 +410,12 @@
             button.disabled = true;
             // Above the form, where login-branding puts its expired login page notice
             var form = block.closest('form');
+            // Nor can "Use an authenticator app instead" (it needs the same fresh login; the server would
+            // only send the member back here)
+            var other = form && form.querySelector('[data-passkey-offer-other]');
+            if (other) {
+                other.disabled = true;
+            }
             if (form && form.parentNode) {
                 form.parentNode.insertBefore(expiredNotice(block), form);
             } else {

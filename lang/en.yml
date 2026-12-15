@@ -135,6 +135,7 @@ en:
     OFFER_HOW_SAVE: 'Your device saves the passkey for this site. A fake sign-in page can''t use it.'
     OFFER_HOW_TITLE: 'How it works'
     OFFER_INTRO: 'Next time, sign in with your fingerprint, face or device PIN. It''s faster and safer than a password and a code.'
+    OFFER_OTHER_METHOD: 'Use an authenticator app instead'
     OR_EMAIL_PASSWORD: 'Or use email and password'
     REMOVE: 'Remove'
     RENAME: 'Rename'

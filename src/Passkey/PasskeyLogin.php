@@ -7,6 +7,7 @@ namespace Restruct\MFABundle\Passkey;
 use Composer\InstalledVersions;
 use Composer\Semver\VersionParser;
 use SilverStripe\Control\Director;
+use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\MFA\Service\EnforcementManager;
 use SilverStripe\MFA\Service\MethodRegistry;
@@ -40,6 +41,21 @@ class PasskeyLogin
      * @config
      */
     private static bool $offer_after_login = true;
+
+    /**
+     * Show the offer instead of upstream's MFA setup prompt ("Add extra security to your account") to a
+     * member without a second factor who may still skip setting one up (the grace period, or MFA not
+     * required), when their browser can use passkeys (1.15, mic 2026-12-15). Where setting up is
+     * mandatory, or without passkeys, upstream's prompt stays. Needs offer_after_login.
+     *
+     * @config
+     */
+    private static bool $offer_replaces_setup_prompt = true;
+
+    /**
+     * The login form's field that passkey.js fills in with "1" where the browser can use passkeys.
+     */
+    public const SUPPORTED_FIELD = 'PasskeySupported';
 
     /**
      * Days before a member who chose "Not now" is offered again.
@@ -158,6 +174,20 @@ class PasskeyLogin
             return $enforcement->passkeySignInAllowed($member);
         }
         return $enforcement->canSkipMFA($member) || $enforcement->hasCompletedRegistration($member);
+    }
+
+    /**
+     * Whether this password login shows the offer in place of upstream's MFA setup prompt (see the
+     * bundle's EnforcementManager). A project that replaces the EnforcementManager with its own class
+     * (not the bundle's) keeps upstream's prompt.
+     */
+    public static function offersInsteadOfSetupPrompt(Member $member, ?HTTPRequest $request): bool
+    {
+        $enforcement = EnforcementManager::singleton();
+        if (method_exists($enforcement, 'offersPasskeyInsteadOfSetupPrompt')) {
+            return $enforcement->offersPasskeyInsteadOfSetupPrompt($member, $request);
+        }
+        return false;
     }
 
     public static function snoozeSeconds(): int

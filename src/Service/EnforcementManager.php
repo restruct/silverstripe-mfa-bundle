@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Restruct\MFABundle\Service;
 
 use Restruct\MFABundle\Model\TrustedDevice;
+use Restruct\MFABundle\Passkey\PasskeyLogin;
+use SilverStripe\Control\HTTPRequest;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\MFA\Service\EnforcementManager as BaseEnforcementManager;
 use SilverStripe\Security\Member;
 
@@ -28,6 +31,11 @@ use SilverStripe\Security\Member;
  *
  * Also answers for passkey login whether a passkey alone may sign the member in
  * (passkeySignInAllowed()), which needs upstream's protected isEnabled() and hasAdminAccess().
+ *
+ * Since 1.15 (mic, 2026-12-15) a member without a method who may still skip setting one up gets the
+ * passkey offer instead of upstream's setup prompt (offersPasskeyInsteadOfSetupPrompt()): for them
+ * shouldRedirectToMFA() answers false on the login form's POST, so upstream's doLogin() runs the normal
+ * login, as its "Setup later" would have, and the offer follows (PasskeyLoginHandlerExtension).
  */
 class EnforcementManager extends BaseEnforcementManager
 {
@@ -51,9 +59,10 @@ class EnforcementManager extends BaseEnforcementManager
         if (!$this->asksForRegisteredMethods($member) && !parent::shouldRedirectToMFA($member)) {
             return false;
         }
-        # A member without a registered method has nothing to verify with yet: never skip their registration
+        # A member without a registered method has nothing to verify with yet: never skip their registration,
+        # except to show the passkey offer in its place to a member who may skip it anyway (1.15)
         if (!$member->RegisteredMFAMethods()->exists()) {
-            return true;
+            return !$this->offersPasskeyInsteadOfSetupPrompt($member, $this->currentRequest());
         }
 
         return !TrustedDevice::isTrustedBrowser($member);
@@ -77,6 +86,50 @@ class EnforcementManager extends BaseEnforcementManager
             return true;
         }
         return $this->hasCompletedRegistration($member);
+    }
+
+    /**
+     * Whether this password login shows the passkey offer instead of upstream's MFA setup prompt. Only:
+     *
+     * - on the login form's POST from a browser that can use passkeys (passkey.js fills in
+     *   PasskeyLogin::SUPPORTED_FIELD). The field is the browser's word, so the rest below never depends
+     *   on it: setting it by hand only turns the prompt into the offer for a member who may skip anyway;
+     * - for a member without any registered method (one with a method always gets the MFA step);
+     * - where upstream would show its setup prompt (shouldRedirectToMFA()) and lets the member skip it
+     *   (canSkipMFA(): the grace period, or MFA not required). Where setting up is mandatory the member is
+     *   not signed in before a second factor exists, so upstream's screen stays;
+     * - where passkeys work on this site (PasskeyLogin::isAvailable()) and the offer is switched on.
+     *
+     * The offer then runs signed in, as "Setup later" would have signed them in; its "Not now" is
+     * upstream's skip.
+     */
+    public function offersPasskeyInsteadOfSetupPrompt(Member $member, ?HTTPRequest $request = null): bool
+    {
+        if (!$request
+            || !$request->isPOST()
+            || $request->postVar(PasskeyLogin::SUPPORTED_FIELD) !== '1'
+        ) {
+            return false;
+        }
+        return !$member->RegisteredMFAMethods()->exists()
+            && parent::shouldRedirectToMFA($member)
+            && $this->canSkipMFA($member)
+            && PasskeyLogin::isAvailable()
+            && PasskeyLogin::config()->get('offer_after_login')
+            && PasskeyLogin::config()->get('offer_replaces_setup_prompt');
+    }
+
+    /**
+     * The request being handled (Director registers it with the Injector), or null outside one.
+     */
+    protected function currentRequest(): ?HTTPRequest
+    {
+        $injector = Injector::inst();
+        if (!$injector->has(HTTPRequest::class)) {
+            return null;
+        }
+        $request = $injector->get(HTTPRequest::class);
+        return $request instanceof HTTPRequest ? $request : null;
     }
 
     /**

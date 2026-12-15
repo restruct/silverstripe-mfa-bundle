@@ -135,6 +135,7 @@ nl:
     OFFER_HOW_SAVE: 'Je apparaat bewaart de passkey voor deze website. Een nagemaakte inlogpagina kan hem niet gebruiken.'
     OFFER_HOW_TITLE: 'Hoe het werkt'
     OFFER_INTRO: 'Log de volgende keer in met je vingerafdruk, gezicht of de pincode van je apparaat. Dat is sneller en veiliger dan een wachtwoord met een code.'
+    OFFER_OTHER_METHOD: 'Liever een authenticator-app gebruiken'
     OR_EMAIL_PASSWORD: 'Of gebruik e-mailadres en wachtwoord'
     REMOVE: 'Verwijderen'
     RENAME: 'Naam wijzigen'
