@@ -63,7 +63,8 @@ test('without CMS access: from the offer to the own profile, and a passkey added
     await passwordLogin(v.page, 'mfab-frontend-1@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
 
-    await v.page.getByRole('link', { name: 'Manage your passkeys' }).click();
+    // "Manage your settings" since the approved offer copy v4 (mic, 2026-12-15; was "Manage your passkeys")
+    await v.page.getByRole('link', { name: 'Manage your settings' }).click();
     await expect(v.page).toHaveURL(/\/admin\/myprofile/);
     // Their own record, and no menu of other sections
     // (read-only until sudo mode: the email is shown as text, not as an input)

@@ -70,7 +70,8 @@ test('offer after login, set up a passkey, then sign in with it alone', async ({
     // No passkey yet: the first page after the password login is the offer
     await passwordLogin(v.page, 'mfab-passkey-1@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
-    await expect(v.page.getByRole('heading', { name: 'Sign in faster with a passkey' })).toBeVisible();
+    // No heading above the button (the approved layout v4, mic 2026-12-15); the button opens the offer
+    await expect(v.page.getByRole('heading', { name: 'Sign in faster with a passkey' })).toHaveCount(0);
 
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
     // The first passkey comes with recovery codes (mic, 2026-12-14); saved, on to where the login was going

@@ -505,17 +505,18 @@ class PasskeyEndpointTest extends FunctionalTest
 
     public function testOfferPageLinksToThePasskeysInTheProfile()
     {
-        # "Manage your passkeys": the member's own CMS profile, open to every member (mic, 2026-12-15)
+        # "Manage your settings": the member's own CMS profile, open to every member (mic, 2026-12-15;
+        # "Manage your passkeys" until the approved offer copy v4 of the same day)
         $member = Member::create(['Email' => 'offerlink@example.test', 'FirstName' => 'Test']);
         $member->write();
         $this->logInAs($member);
         $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
-        $this->assertMatchesRegularExpression('#<a [^>]*href="/?admin/myprofile"[^>]*>\s*Manage your passkeys\s*</a>#', $body);
+        $this->assertMatchesRegularExpression('#<a [^>]*href="/?admin/myprofile"[^>]*>\s*Manage your settings\s*</a>#', $body);
     }
 
     /**
-     * The offer's text (mic, 2026-12-15): its last paragraph says what the password login does once the
-     * passkey exists. Variant A for a member without a second factor yet (the password login will ask
+     * The offer's text (mic, 2026-12-15; approved copy v4 of the same day): the A/B line says what the
+     * password login does once the passkey exists. Variant A for a member without a second factor yet (the password login will ask
      * for the passkey, recovery codes come with it), B for a member who already has one.
      */
     public function testOfferTextForAMemberWithoutASecondFactor()
@@ -524,9 +525,9 @@ class PasskeyEndpointTest extends FunctionalTest
         $member->write();
         $this->logInAs($member);
         $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
-        $this->assertStringContainsString('A passkey is safer and faster than a password and a code.', $body);
-        $this->assertStringContainsString('from then on it also asks for your passkey. You get recovery codes in case you lose your device.', $body);
-        $this->assertStringNotContainsString('current second factor', $body);
+        $this->assertStringContainsString('It&#039;s faster and safer than a password and a code.', $this->apostrophes($body));
+        $this->assertStringContainsString('You can still use your password, but you&#039;ll also need your passkey. You&#039;ll get recovery codes in case you lose your device.', $this->apostrophes($body));
+        $this->assertStringNotContainsString('your usual second step', $body);
     }
 
     public function testOfferTextForAMemberWithASecondFactor()
@@ -540,9 +541,9 @@ class PasskeyEndpointTest extends FunctionalTest
         ])->write();
         $this->logInAs($member);
         $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
-        $this->assertStringContainsString('A passkey is safer and faster than a password and a code.', $body);
-        $this->assertStringContainsString('Signing in with your password and current second factor stays possible as a backup.', $body);
-        $this->assertStringNotContainsString('also asks for your passkey', $body);
+        $this->assertStringContainsString('It&#039;s faster and safer than a password and a code.', $this->apostrophes($body));
+        $this->assertStringContainsString('You can still sign in with your password and your usual second step.', $body);
+        $this->assertStringNotContainsString('also need your passkey', $body);
     }
 
     public function testOfferTextCountsRecoveryCodesAloneAsNoSecondFactor()
@@ -557,8 +558,8 @@ class PasskeyEndpointTest extends FunctionalTest
         ])->write();
         $this->logInAs($member);
         $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
-        $this->assertStringContainsString('also asks for your passkey', $body);
-        $this->assertStringNotContainsString('current second factor', $body);
+        $this->assertStringContainsString('also need your passkey', $body);
+        $this->assertStringNotContainsString('your usual second step', $body);
     }
 
     public function testOfferPageHasNoProfileLinkWhereTheProfileIsClosed()
@@ -725,6 +726,15 @@ class PasskeyEndpointTest extends FunctionalTest
         ]);
         $this->assertSame(400, $response->getStatusCode(), (string) $response->getBody());
         return json_decode((string) $response->getBody(), true);
+    }
+
+    /**
+     * The page with every escaped apostrophe in one form: the template engine writes &#039; on SS5 and
+     * &#39; on SS6 (htmlspecialchars() vs its own escaping), the lang files a plain one
+     */
+    private function apostrophes(string $body): string
+    {
+        return str_replace(['&#39;', '&apos;', "'"], '&#039;', $body);
     }
 
     private function postJson(string $url, array $data = []): array
