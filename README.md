@@ -617,6 +617,20 @@ repeats that hint.
 - **A passkey login is recorded** as a successful `LoginAttempt`, as a password login is. It never
   trusts the device (only a passed MFA check after the password does, [section 7](#7-remember-a-device-for-30-days-optional-opt-in)).
 - **Not on the CMS's "session expired" re-login**, which stays password-only.
+- **Passkeys the site no longer knows** (WebAuthn Signal API, since 1.14). The site tells the browser
+  which passkeys it knows, so a password manager can hide or drop one that was removed: after a
+  passkey login, on the member's profile and after a change there it passes the member's current list
+  and name (`signalAllAcceptedCredentials()`, `signalCurrentUserDetails()`); a passkey login with a
+  passkey the site does not know passes that one credential (`signalUnknownCredential()`). Supported
+  by Chrome 132 and Safari 26 and newer, not by Firefox (MDN browser compat data, checked 2026-12-15);
+  elsewhere nothing happens. What the password manager does with it is up to the manager: Google
+  Password Manager applies it, others may ignore it, and the browser never reports back. A login never
+  waits for it more than half a second. **What it reveals:** the failed login keeps the same status
+  and message as every other failure and only adds a flag that the site does not know the passkey just
+  offered; an unknown member gets the same flag, so it cannot be used to find accounts, and a known
+  passkey whose check fails gets none. The lists and names go only to the signed-in member, about
+  themselves. Switch it off with `PasskeyLogin.signal_credentials: false` when another application on
+  the same host name has passkeys of its own: to this site those are unknown.
 - **A passkey survives a password change or reset.** It is a login of its own, so after an account
   takeover changing the password is not enough: remove the passkeys the member does not recognise
   (their profile), or delete the member's Passkey method as an administrator.
@@ -638,6 +652,7 @@ Restruct\MFABundle\Passkey\PasskeyLogin:
   # offer_after_login: true      # the offer after a password login
   # offer_snooze_days: 30        # "Not now" asks again after this
   # fresh_login_minutes: 10      # adding a passkey without sudo mode just after a password login
+  # signal_credentials: true     # tell the browser which passkeys the site knows (Signal API)
 ```
 
 A project that replaces `SilverStripe\MFA\Service\EnforcementManager` with its own class must extend
@@ -811,7 +826,8 @@ SilverStripe\Admin\CMSProfileController:
 | `PasskeyLogin` | `enabled` | true | The passkey button, the passkey list and the offer (only where safe, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyLogin` | `offer_after_login` | true | Offer a passkey once after a password login |
 | `PasskeyLogin` | `offer_snooze_days` | 30 | Days before "Not now" offers again |
-| `PasskeyLogin` | `fresh_login_minutes` | 10 | Minutes after a password login in which a passkey can be added without sudo mode |
+| `PasskeyLogin` | `fresh_login_minutes` | 10 | Minutes after a password login in which a passkey can be added without sudo mode (the offer; the profile needs sudo mode) |
+| `PasskeyLogin` | `signal_credentials` | true | Tell the browser which passkeys the site knows (WebAuthn Signal API, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyCredentials` | `aaguid_names` | common providers | Default passkey names by authenticator AAGUID |
 
 ### SilverStripe TOTP settings (set directly on SS classes)
