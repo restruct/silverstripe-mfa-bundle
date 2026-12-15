@@ -23,6 +23,8 @@ use SilverStripe\Security\Member;
  * after login) or another method still signed in with the password alone. For a member with a method the
  * bundle ignores requires_admin_access; for a member without one everything stays as upstream decides (no
  * setup prompt for members without CMS access), so nothing changes for them until they opt in.
+ * Since 1.14 the bundle's YAML sets requires_admin_access: false (mic, 2026-12-15), so upstream itself
+ * gives every member the setup prompt; the rule above matters where a site sets it back to true.
  *
  * Also answers for passkey login whether a passkey alone may sign the member in
  * (passkeySignInAllowed()), which needs upstream's protected isEnabled() and hasAdminAccess().
