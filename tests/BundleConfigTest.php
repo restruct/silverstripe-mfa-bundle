@@ -24,6 +24,15 @@ class BundleConfigTest extends SapphireTest
         $this->assertSame(1, Config::inst()->get(EnforcementManager::class, 'required_mfa_methods'));
     }
 
+    /**
+     * Since 1.14 MFA applies to every member, not only to those with CMS access (mic, 2026-12-15: opt-in in
+     * 1.13, the default in the release after). Upstream's default is true.
+     */
+    public function testMfaAppliesToEveryMemberByDefault()
+    {
+        $this->assertFalse(Config::inst()->get(EnforcementManager::class, 'requires_admin_access'));
+    }
+
     public function testWebAuthnAllowsBothPlatformAndCrossPlatformAuthenticators()
     {
         # Upstream default is 'cross-platform'; the bundle sets null (both).
