@@ -372,6 +372,54 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertMatchesRegularExpression('#<a [^>]*href="/?admin/myprofile"[^>]*>\s*Manage your passkeys\s*</a>#', $body);
     }
 
+    /**
+     * The offer's text (mic, 2026-12-15): its last paragraph says what the password login does once the
+     * passkey exists. Variant A for a member without a second factor yet (the password login will ask
+     * for the passkey, recovery codes come with it), B for a member who already has one.
+     */
+    public function testOfferTextForAMemberWithoutASecondFactor()
+    {
+        $member = Member::create(['Email' => 'offer-a@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('A passkey is safer and faster than a password and a code.', $body);
+        $this->assertStringContainsString('from then on it also asks for your passkey. You get recovery codes in case you lose your device.', $body);
+        $this->assertStringNotContainsString('current second factor', $body);
+    }
+
+    public function testOfferTextForAMemberWithASecondFactor()
+    {
+        $member = Member::create(['Email' => 'offer-b@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        RegisteredMethod::create([
+            'MethodClassName' => 'SilverStripe\\TOTP\\Method',
+            'Data' => '{}',
+            'MemberID' => $member->ID,
+        ])->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('A passkey is safer and faster than a password and a code.', $body);
+        $this->assertStringContainsString('Signing in with your password and current second factor stays possible as a backup.', $body);
+        $this->assertStringNotContainsString('also asks for your passkey', $body);
+    }
+
+    public function testOfferTextCountsRecoveryCodesAloneAsNoSecondFactor()
+    {
+        # Recovery codes are the fallback of a second factor, not one to sign in with day to day
+        $member = Member::create(['Email' => 'offer-codes@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        RegisteredMethod::create([
+            'MethodClassName' => BackupCodeMethod::class,
+            'Data' => '[]',
+            'MemberID' => $member->ID,
+        ])->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('also asks for your passkey', $body);
+        $this->assertStringNotContainsString('current second factor', $body);
+    }
+
     public function testOfferPageHasNoProfileLinkWhereTheProfileIsClosed()
     {
         # A site that closed the profile again (README): no link to a page that answers 403
