@@ -262,12 +262,15 @@ test('add, rename and remove a passkey in the CMS profile', async ({ browser, ba
     await addVirtualAuthenticator(v.page);
     v.page.on('dialog', (dialog) => dialog.type() === 'prompt' ? dialog.accept('Work laptop') : dialog.accept());
 
-    // The admin, through the grace period's "Setup later", as login.setup.ts does
+    // The admin, through the grace period's "Not now" on the passkey offer: on "localhost" the offer stands
+    // in for upstream's setup prompt and its "Setup later" since 1.15 (mic, 2026-12-15); login.setup.ts, on
+    // 127.0.0.1, still meets upstream's prompt
     await v.page.goto('/Security/login?BackURL=/admin');
     await v.page.locator('input[name="Email"]').fill('admin');
     await v.page.locator('input[name="Password"]').fill('admin');
     await v.page.locator('[name="action_doLogin"]').click();
-    await v.page.getByRole('button', { name: 'Setup later' }).click();
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: 'Not now' }).click();
     await expect(v.page.locator('.cms-menu')).toBeVisible();
     await ensureSudoMode(v.page);
 
@@ -388,7 +391,8 @@ test('the first passkey in the CMS profile comes with recovery codes', async ({ 
     await v.page.locator('input[name="Email"]').fill('admin');
     await v.page.locator('input[name="Password"]').fill('admin');
     await v.page.locator('[name="action_doLogin"]').click();
-    await v.page.getByRole('button', { name: 'Setup later' }).click();
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: 'Not now' }).click();
     await expect(v.page.locator('.cms-menu')).toBeVisible();
     await ensureSudoMode(v.page);
 
@@ -443,12 +447,15 @@ function b64url(value: string): string {
 }
 
 async function adminInProfile(page: Page): Promise<void> {
-    // The admin, through the grace period's "Setup later", as login.setup.ts does
+    // The admin, through the grace period's "Not now" on the passkey offer: on "localhost" the offer stands
+    // in for upstream's setup prompt and its "Setup later" since 1.15 (mic, 2026-12-15); login.setup.ts, on
+    // 127.0.0.1, still meets upstream's prompt
     await page.goto('/Security/login?BackURL=/admin');
     await page.locator('input[name="Email"]').fill('admin');
     await page.locator('input[name="Password"]').fill('admin');
     await page.locator('[name="action_doLogin"]').click();
-    await page.getByRole('button', { name: 'Setup later' }).click();
+    await expect(page).toHaveURL(/\/Security\/passkeyoffer/);
+    await page.getByRole('button', { name: 'Not now' }).click();
     await expect(page.locator('.cms-menu')).toBeVisible();
     await ensureSudoMode(page);
     await page.goto('/admin/myprofile');

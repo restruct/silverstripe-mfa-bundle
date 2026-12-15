@@ -204,7 +204,11 @@ test('own profile: no MFA settings field before sudo mode, shown after it; the f
     // On "localhost", where the passkey list is shown (WebAuthn needs a host name)
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-frontend-7@example.com');
-    await setupLater(v.page);
+    // On "localhost" the passkey offer stands in for upstream's setup prompt since 1.15 (mic, 2026-12-15):
+    // its "Not now" is upstream's "Setup later"
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: 'Not now' }).click();
+    await expect(v.page).not.toHaveURL(/passkeyoffer|\/mfa/);
     await v.page.goto('/admin/myprofile');
     await expect(v.page.locator('#Form_EditForm_Email')).toContainText('mfab-frontend-7@example.com');
     await expect(v.page.locator('.sudo-mode-password-field')).toBeVisible();
