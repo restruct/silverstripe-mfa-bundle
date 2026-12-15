@@ -498,6 +498,15 @@ MFA on: switch it on in Settings > Access. The grace period follows the same rul
 fills in an empty grace-period date only on a fresh database, so a date the administrator cleared
 stays cleared. In either mode a grace-period date that is already set is never overwritten.
 
+**Check "MFA Required" after the first build of a new site** (with `show_mfa_settings: true`). The
+bundle tells a fresh database from an existing site by whether the current `dev/build` creates the
+SiteConfig row. If other code (another module, a `requireDefaultRecords()` of your own) creates that
+row earlier in the same build, the bundle sees an existing site and leaves "MFA Required" off. Real
+fresh builds with recipe-cms on CMS 5 and 6 switch it on; your build order may differ, so look at
+Settings > Access once (mic, 2026-12-15: documented instead of a schema marker,
+[#2](https://github.com/restruct/silverstripe-mfa-bundle/issues/2)). With the default
+`show_mfa_settings: false` every build switches it on and this does not apply.
+
 ### 5. Disable during development (optional)
 
 Add to `.env`:
@@ -784,8 +793,24 @@ What a member without CMS access gets, and what they do not (tested on CMS 5 and
   the profile.
 - **Email can be changed without confirmation**, as for CMS users: after the password check the member
   sets any address no other member has. Where your site treats a member's email as verified (granting
-  access by email domain, matching invoices, single sign-on by email), close the profile or remove the
-  field (`Member::updateCMSFields()`, for the member's own record).
+  access by email domain, matching invoices, single sign-on by email), close the profile or redact the
+  field (below).
+- **Fields left out of the own profile** (since 1.14): `ProfileFormExtension.redact_profile_fields`
+  lists Member fields removed from the member's own profile form, and so not saved from it. The
+  default is the failed-login counter, which the member could otherwise reset for themselves. An
+  administrator editing the member in Security keeps every field. Add your own, or `[]` for upstream's
+  form:
+
+  ```yaml
+  Restruct\MFABundle\Extensions\ProfileFormExtension:
+    redact_profile_fields:
+      - FailedLoginCount
+      - Email
+  ```
+- **Before sudo mode** the profile is read-only: the member's details as text and the passkey list
+  without its buttons ("Verify your password to add or change passkeys."). Upstream's MFA settings field
+  showed only its raw value there (the member ID); since 1.14 it is left out until the password check,
+  after which the CMS shows the form again with it.
 - **The interface language** the member picks applies to the CMS pages they see (the profile, the MFA
   screens in the CMS).
 
@@ -829,6 +854,7 @@ SilverStripe\Admin\CMSProfileController:
 | `PasskeyLogin` | `fresh_login_minutes` | 10 | Minutes after a password login in which a passkey can be added without sudo mode (the offer; the profile needs sudo mode) |
 | `PasskeyLogin` | `signal_credentials` | true | Tell the browser which passkeys the site knows (WebAuthn Signal API, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyCredentials` | `aaguid_names` | common providers | Default passkey names by authenticator AAGUID |
+| `ProfileFormExtension` | `redact_profile_fields` | `['FailedLoginCount']` | Member fields left out of the member's own profile (`admin/myprofile`) only ([section 11](#11-your-own-profile-for-every-member)) |
 
 ### SilverStripe TOTP settings (set directly on SS classes)
 

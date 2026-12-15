@@ -21,8 +21,18 @@
   Feature-detected, never blocking; the failed login's answer stays uniform. `PasskeyLogin.signal_credentials`
   (default true). README section 8.
 
+- `Restruct\MFABundle\Extensions\ProfileFormExtension.redact_profile_fields`: Member fields left out of
+  the member's own profile (`admin/myprofile`) only, default `['FailedLoginCount']` (the member could reset
+  their own failed-login counter); an administrator editing the member in Security keeps them. README
+  section 11.
+- README section 4: with `show_mfa_settings: true`, check "MFA Required" after the first build of a new
+  site; other code that creates the SiteConfig row earlier in the same build leaves it off (#2, documented
+  instead of a schema marker).
+
 ### Fixed
 
+- The own profile before sudo mode showed upstream's MFA settings field as its raw value (the member
+  ID); it is left out until the password check and shown after it.
 - A member with neither first name nor surname could not register or use a passkey on upstream's MFA
   screen: upstream's WebAuthn handlers passed `Member::getName()` (null) to webauthn-lib, a TypeError and
   a 500. The bundle's handlers (`PasskeyRegisterHandler`, the new `PasskeyVerifyHandler`) use the email
