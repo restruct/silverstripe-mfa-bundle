@@ -1,0 +1,20 @@
+# A member without CMS access (their own profile) and an administrator who edits them in Security.
+SilverStripe\Security\Group:
+  administrators:
+    Title: Profile form administrators
+    Code: profile-form-administrators
+
+SilverStripe\Security\Permission:
+  administrators-admin:
+    Code: ADMIN
+    Group: =>SilverStripe\Security\Group.administrators
+
+SilverStripe\Security\Member:
+  # No group: no CMS access
+  visitor:
+    FirstName: Visitor
+    Email: visitor-form@example.com
+  admin:
+    FirstName: Admin
+    Email: admin-form@example.com
+    Groups: =>SilverStripe\Security\Group.administrators
