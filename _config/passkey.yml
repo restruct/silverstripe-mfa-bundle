@@ -14,6 +14,10 @@ SilverStripe\Core\Injector\Injector:
   # where possible and records its name and date. Behaves as upstream's handler while passkeys are off.
   SilverStripe\WebAuthn\RegisterHandler:
     class: Restruct\MFABundle\Passkey\PasskeyRegisterHandler
+  # The MFA screen's verification with it: names the user entity for a member without a name, where
+  # upstream's TypeError answered a 500 (and the registration above does the same)
+  SilverStripe\WebAuthn\VerifyHandler:
+    class: Restruct\MFABundle\Passkey\PasskeyVerifyHandler
 
 # The endpoints: passkey login, managing passkeys, the offer after login
 SilverStripe\Security\Security:

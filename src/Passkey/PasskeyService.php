@@ -255,11 +255,22 @@ class PasskeyService
 
     protected function userEntity(Member $member): PublicKeyCredentialUserEntity
     {
-        # As CredentialRepositoryProviderTrait::getUserEntity(): the member ID is the user handle
+        return static::userEntityFor($member);
+    }
+
+    /**
+     * The WebAuthn user entity of a member. As CredentialRepositoryProviderTrait::getUserEntity(): the
+     * member ID is the user handle; the name falls back to the email, because getName() is null for a
+     * member with neither first name nor surname and webauthn-lib refuses a null name (a TypeError).
+     * Also used by the MFA screen's handlers (PasskeyRegisterHandler, PasskeyVerifyHandler).
+     */
+    public static function userEntityFor(Member $member): PublicKeyCredentialUserEntity
+    {
+        $name = (string) $member->getName() ?: (string) $member->Email;
         return PublicKeyCredentialUserEntity::create(
-            $member->getName() ?: (string) $member->Email,
+            $name,
             (string) $member->ID,
-            $member->getName() ?: (string) $member->Email
+            $name
         );
     }
 
