@@ -8,8 +8,10 @@ use SilverStripe\Control\HTTPRequest;
 use SilverStripe\MFA\State\Result;
 use SilverStripe\MFA\Store\StoreInterface;
 use SilverStripe\ORM\FieldType\DBDatetime;
+use SilverStripe\Security\Member;
 use SilverStripe\WebAuthn\RegisterHandler;
 use Webauthn\AuthenticatorSelectionCriteria;
+use Webauthn\PublicKeyCredentialUserEntity;
 
 /**
  * The MFA screen's registration of the WebAuthn ("Passkey") method, replacing upstream's handler
@@ -20,12 +22,20 @@ use Webauthn\AuthenticatorSelectionCriteria;
  * still register), and stores the name and date this bundle shows in the member's passkey list.
  * Disabled, it behaves exactly as upstream's handler.
  *
+ * Always (passkey login on or off) it names the user entity as PasskeyService does: upstream's
+ * getName() is null for a member without a name, which webauthn-lib refuses with a TypeError.
+ *
  * Registering through the MFA screen still replaces the member's passkeys with the new one (upstream's
  * reset(), "only one key is registered at a time"): there it means "start over". Extra passkeys are
  * added from the passkey list on the member's profile.
  */
 class PasskeyRegisterHandler extends RegisterHandler
 {
+    protected function getUserEntity(Member $member): PublicKeyCredentialUserEntity
+    {
+        return PasskeyService::userEntityFor($member);
+    }
+
     protected function getAuthenticatorSelectionCriteria(): AuthenticatorSelectionCriteria
     {
         if (!PasskeyLogin::isEnabled()) {

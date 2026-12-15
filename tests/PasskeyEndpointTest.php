@@ -3,8 +3,10 @@
 namespace Restruct\MFABundle\Tests;
 
 use Restruct\MFABundle\Extensions\PasskeySecurityExtension;
+use Restruct\MFABundle\Forms\PasskeyListField;
 use Restruct\MFABundle\Model\TrustedDevice;
 use Restruct\MFABundle\Passkey\PasskeyCredentials;
+use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
@@ -18,6 +20,7 @@ use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\MFA\BackupCode\Method as BackupCodeMethod;
 use SilverStripe\MFA\Model\RegisteredMethod;
 use SilverStripe\MFA\Service\BackupCodeGenerator;
+use SilverStripe\MFA\Service\EnforcementManager;
 use SilverStripe\MFA\State\BackupCode;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Group;
@@ -46,7 +49,7 @@ class PasskeyEndpointTest extends FunctionalTest
 
     public function testSignInWithAPasskey()
     {
-        [$member, $authenticator] = $this->memberWithPasskey('endpoint@example.test');
+        [$member, $authenticator] = $this->memberWithPasskey('endpoint@example.test', true);
 
         $options = $this->postJson('Security/passkeyloginoptions');
         $this->assertSame('required', $options['userVerification']);
@@ -66,7 +69,7 @@ class PasskeyEndpointTest extends FunctionalTest
         # shows passkey sign-ins too, and a success ends a run of failed password attempts for the
         # lockout count (Member::isLockedOut() reads the last attempts by email)
         Member::config()->set('lock_out_after_incorrect_logins', 3);
-        [$member, $authenticator] = $this->memberWithPasskey('attempts@example.test');
+        [$member, $authenticator] = $this->memberWithPasskey('attempts@example.test', true);
 
         $options = $this->postJson('Security/passkeyloginoptions');
         $this->postJson('Security/passkeylogin', [
@@ -94,7 +97,7 @@ class PasskeyEndpointTest extends FunctionalTest
 
     public function testOffSiteBackURLIsIgnored()
     {
-        [$member, $authenticator] = $this->memberWithPasskey('backurl@example.test');
+        [$member, $authenticator] = $this->memberWithPasskey('backurl@example.test', true);
         $options = $this->postJson('Security/passkeyloginoptions');
         $result = $this->postJson('Security/passkeylogin', [
             'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
@@ -115,6 +118,101 @@ class PasskeyEndpointTest extends FunctionalTest
         ]);
         $this->assertSame(400, $response->getStatusCode());
         $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    // --- WebAuthn Signal API (README "Passkeys the site no longer knows")
+
+    /**
+     * A passkey this site does not know (never registered, removed, or its member deleted) gets the same
+     * status and message as every other failure, plus unknownCredential, so the page can tell the browser
+     * (PublicKeyCredential.signalUnknownCredential()). It says nothing beyond the credential the caller sent:
+     * an unknown member gets it as well, so it cannot be used to find members by user handle.
+     */
+    public function testAnUnknownPasskeyGetsTheUniformMessageAndAHint()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('signal-known@example.test', true);
+        $uniform = PasskeyException::loginFailed()->getMessage();
+
+        # Unknown credential for an existing member
+        $stranger = new SoftAuthenticator();
+        $body = $this->failedPasskeyLogin($stranger, (string) $member->ID);
+        $this->assertSame($uniform, $body['error']);
+        $this->assertTrue($body['unknownCredential'] ?? false, 'unknown credential');
+
+        # Unknown member (no such ID): the same answer
+        $body = $this->failedPasskeyLogin($stranger, '987654');
+        $this->assertSame(['error' => $uniform, 'unknownCredential' => true], $body, 'unknown member: the same');
+
+        # A known passkey whose signature fails: the uniform message, no hint
+        $impostor = new SoftAuthenticator();
+        $impostor->credentialId = $authenticator->credentialId;
+        $body = $this->failedPasskeyLogin($impostor, (string) $member->ID);
+        $this->assertSame(['error' => $uniform], $body, 'a known credential: no hint');
+
+        # Switched off: no hint
+        PasskeyLogin::config()->set('signal_credentials', false);
+        $body = $this->failedPasskeyLogin($stranger, (string) $member->ID);
+        $this->assertSame(['error' => $uniform], $body, 'signal_credentials: false');
+        $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    /**
+     * After a passkey login the member is authenticated: the answer carries their accepted credential IDs
+     * and user details for signalAllAcceptedCredentials() and signalCurrentUserDetails().
+     */
+    public function testASignedInMemberGetsTheirAcceptedPasskeys()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('signal-login@example.test', true);
+        $second = new SoftAuthenticator();
+        $session = new Session([]);
+        $service = PasskeyService::singleton();
+        $service->register($member, $second->create($service->registrationOptions($member, $session)), $session);
+
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $result = $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $signal = $result['signal'] ?? null;
+        $this->assertIsArray($signal);
+        $this->assertSame('localhost', $signal['rpId']);
+        $this->assertSame(SoftAuthenticator::b64url((string) $member->ID), $signal['userId']);
+        $expected = [SoftAuthenticator::b64url($authenticator->credentialId), SoftAuthenticator::b64url($second->credentialId)];
+        sort($expected);
+        $actual = $signal['allAcceptedCredentialIds'];
+        sort($actual);
+        $this->assertSame($expected, $actual);
+        $this->assertSame('Test', $signal['name']);
+        $this->assertSame('Test', $signal['displayName']);
+
+        # Removed in the profile: the answer lists only what is left
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        $ref = base64_encode($second->credentialId);
+        $removed = $this->postJson('Security/passkeyremove', ['Ref' => $ref]);
+        $this->assertSame([SoftAuthenticator::b64url($authenticator->credentialId)], $removed['signal']['allAcceptedCredentialIds']);
+
+        PasskeyLogin::config()->set('signal_credentials', false);
+        $this->assertArrayNotHasKey('signal', $this->postJson('Security/passkeyupdate', ['Ref' => base64_encode($authenticator->credentialId), 'Name' => 'Mine']));
+    }
+
+    /**
+     * The profile's passkey list carries the same details for the page to signal on load (an administrator
+     * may have deleted the member's passkeys, or an MFA reset replaced them); a member without a name is
+     * named by their email, as at registration.
+     */
+    public function testTheProfileListCarriesTheSignalDetails()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('signal-profile@example.test', true);
+        $member->FirstName = null;
+        $member->write();
+        $this->logInAs($member);
+        $field = PasskeyListField::create('Passkeys', 'Passkeys', $member);
+        $signal = json_decode((string) $field->SignalDetails(), true);
+        $this->assertSame([SoftAuthenticator::b64url($authenticator->credentialId)], $signal['allAcceptedCredentialIds']);
+        $this->assertSame('signal-profile@example.test', $signal['name']);
+        $this->assertStringContainsString('data-signal=', (string) $field->Field());
+
+        PasskeyLogin::config()->set('signal_credentials', false);
+        $this->assertNull($field->SignalDetails());
     }
 
     public function testIncompleteMfaRegistrationGoesThroughThePasswordLogin()
@@ -138,6 +236,31 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertSame(400, $response->getStatusCode());
         $this->assertStringContainsString('email and password', (string) $response->getBody());
         $this->assertEmpty($this->session()->get('loggedInAs'));
+    }
+
+    /**
+     * Since 1.14 (mic, 2026-12-15) MFA applies to every member: a member without CMS access whose only
+     * method is a passkey without recovery codes (added on 1.11) finishes the setup through the password
+     * login first, as a CMS member does. With upstream's requires_admin_access: true set back, the
+     * passkey alone signs them in, as up to 1.13.
+     */
+    public function testWithoutCmsAccessAnIncompleteSetupGoesThroughThePasswordLogin()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('incomplete-frontend@example.test');
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $response = $this->post('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertStringContainsString('email and password', (string) $response->getBody());
+        $this->assertEmpty($this->session()->get('loggedInAs'));
+
+        Config::modify()->set(EnforcementManager::class, 'requires_admin_access', true);
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $this->postJson('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
+        ]);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'reverted: signed in');
     }
 
     public function testManagingNeedsAFreshLoginOrSudoMode()
@@ -184,7 +307,7 @@ class PasskeyEndpointTest extends FunctionalTest
         # changing passkeys without sudo mode), then someone signs in with a passkey without logging out
         # first. The window belonged to the password login, not to the passkey member.
         $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
-        [$member, $authenticator] = $this->memberWithPasskey('inherit@example.test');
+        [$member, $authenticator] = $this->memberWithPasskey('inherit@example.test', true);
         $options = $this->postJson('Security/passkeyloginoptions');
         $this->postJson('Security/passkeylogin', [
             'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
@@ -198,7 +321,7 @@ class PasskeyEndpointTest extends FunctionalTest
 
     public function testUnsafeBackURLsAreIgnored()
     {
-        [$member, $authenticator] = $this->memberWithPasskey('unsafe@example.test');
+        [$member, $authenticator] = $this->memberWithPasskey('unsafe@example.test', true);
         foreach (['//evil.example/', '/\\evil.example/', 'javascript:alert(1)', 'https://evil.example/admin'] as $backURL) {
             $options = $this->postJson('Security/passkeyloginoptions');
             $result = $this->postJson('Security/passkeylogin', [
@@ -215,7 +338,7 @@ class PasskeyEndpointTest extends FunctionalTest
     {
         # mic, 2026-12-14: only a passed MFA check after a password can trust a browser
         TrustedDevice::config()->set('enabled', true);
-        [$member, $authenticator] = $this->memberWithPasskey('trust@example.test');
+        [$member, $authenticator] = $this->memberWithPasskey('trust@example.test', true);
         $options = $this->postJson('Security/passkeyloginoptions');
         $this->postJson('Security/passkeylogin', [
             'Credential' => json_encode($authenticator->get($options, (string) $member->ID)),
@@ -321,6 +444,24 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertNotEmpty(BackupCodeIssuer::singleton()->issueIfMissing($member), 'control: recovery codes, as from the offer');
 
         $this->assertFalse($this->passwordLogin('mfastep@example.test'), 'the password alone does not sign in');
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in with the passkey');
+    }
+
+    /**
+     * A member with neither first name nor surname (a front-end sign-up that asks for an email only):
+     * upstream's WebAuthn handlers name the user entity with Member::getName(), which is null for them,
+     * and webauthn-lib's PublicKeyCredentialUserEntity::create() refuses a null name with a TypeError (a
+     * 500 on the MFA screen). Since 1.14 every member meets that screen.
+     */
+    public function testAPasskeyFinishesTheMfaStepOfAMemberWithoutAName()
+    {
+        Director::config()->set('alternate_base_url', 'https://localhost/');
+        [$member, $authenticator] = $this->memberWithPasswordAndPasskey('nameless@example.test', '');
+        $this->assertNull($member->getName(), 'control: no name');
+        $this->assertNotEmpty(BackupCodeIssuer::singleton()->issueIfMissing($member), 'control: recovery codes');
+
+        $this->assertFalse($this->passwordLogin('nameless@example.test'));
         $this->verifyWithPasskey($member, $authenticator);
         $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in with the passkey');
     }
@@ -480,7 +621,7 @@ class PasskeyEndpointTest extends FunctionalTest
     /**
      * @return array{0: Member, 1: SoftAuthenticator}
      */
-    private function memberWithPasskey(string $email): array
+    private function memberWithPasskey(string $email, bool $withRecoveryCodes = false): array
     {
         $member = Member::create(['Email' => $email, 'FirstName' => 'Test']);
         $member->write();
@@ -488,6 +629,12 @@ class PasskeyEndpointTest extends FunctionalTest
         $session = new Session([]);
         $service = PasskeyService::singleton();
         $service->register($member, $authenticator->create($service->registrationOptions($member, $session)), $session);
+        # A complete MFA setup, as the offer and the profile leave it since 1.12 (the first passkey comes
+        # with recovery codes). Since 1.14 MFA applies to every member (requires_admin_access: false, mic
+        # 2026-12-15), so a passkey alone signs in only after a complete setup
+        if ($withRecoveryCodes) {
+            $this->assertNotEmpty(BackupCodeIssuer::singleton()->issueIfMissing($member), 'control: recovery codes');
+        }
         return [$member, $authenticator];
     }
 
@@ -496,9 +643,9 @@ class PasskeyEndpointTest extends FunctionalTest
      *
      * @return array{0: Member, 1: SoftAuthenticator}
      */
-    private function memberWithPasswordAndPasskey(string $email): array
+    private function memberWithPasswordAndPasskey(string $email, string $firstName = 'Test'): array
     {
-        $member = Member::create(['Email' => $email, 'FirstName' => 'Test', 'Password' => 'Passkey-Member-Passw0rd']);
+        $member = Member::create(['Email' => $email, 'FirstName' => $firstName ?: null, 'Password' => 'Passkey-Member-Passw0rd']);
         $member->write();
         $authenticator = new SoftAuthenticator('localhost', rtrim(Director::absoluteBaseURL(), '/'));
         $session = new Session([]);
@@ -568,6 +715,16 @@ class PasskeyEndpointTest extends FunctionalTest
             }
         }
         return false;
+    }
+
+    private function failedPasskeyLogin(SoftAuthenticator $authenticator, string $userHandle): array
+    {
+        $options = $this->postJson('Security/passkeyloginoptions');
+        $response = $this->post('Security/passkeylogin', [
+            'Credential' => json_encode($authenticator->get($options, $userHandle)),
+        ]);
+        $this->assertSame(400, $response->getStatusCode(), (string) $response->getBody());
+        return json_decode((string) $response->getBody(), true);
     }
 
     private function postJson(string $url, array $data = []): array

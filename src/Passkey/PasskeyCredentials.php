@@ -96,6 +96,32 @@ class PasskeyCredentials
     }
 
     /**
+     * The member's passkeys as the WebAuthn Signal API takes them, for a signed-in member only (it lists
+     * every credential ID and the user handle): signalAllAcceptedCredentials() (rpId, userId,
+     * allAcceptedCredentialIds) and signalCurrentUserDetails() (rpId, userId, name, displayName). IDs are
+     * base64url, as the API requires; the user handle is the member ID, as at registration. An empty
+     * list is meant: the member has no passkey here (removed, reset or deleted by an administrator).
+     *
+     * @return array{rpId: string, userId: string, allAcceptedCredentialIds: string[], name: string, displayName: string}
+     */
+    public function signalDetails(): array
+    {
+        $entity = PasskeyService::userEntityFor($this->member);
+        $ids = [];
+        foreach (array_keys($this->all()) as $ref) {
+            # upstream's reference is standard base64 of the raw credential ID
+            $ids[] = rtrim(strtr((string) $ref, '+/', '-_'), '=');
+        }
+        return [
+            'rpId' => PasskeyLogin::relyingPartyId(),
+            'userId' => rtrim(strtr(base64_encode($entity->id), '+/', '-_'), '='),
+            'allAcceptedCredentialIds' => $ids,
+            'name' => $entity->name,
+            'displayName' => $entity->displayName,
+        ];
+    }
+
+    /**
      * The credentials for display: name, added, last used, and whether it can sign in on its own:
      * discoverable (isLoginCapable()) and not known to answer without user verification
      * (isUserVerifying()). Shown as "Second step only" when it cannot.

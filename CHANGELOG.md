@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.14.0 (2026-12-15)
+
+### Changed
+
+- **Behaviour change: MFA for every member by default.** The bundle sets
+  `SilverStripe\MFA\Service\EnforcementManager.requires_admin_access: false` (upstream: `true`; opt-in in
+  1.13). Every member without a method gets upstream's MFA setup prompt after the password at login, CMS
+  access or not, under "MFA Required" and the grace period; front-end logins through the framework's login
+  form continue to the same MFA screen. The passkey offer after login goes to members whose MFA setup is
+  complete; a passkey without recovery codes no longer signs a member without CMS access in on its own.
+  Check the grace period, `SS_MFA_SECRET_KEY`/HTTPS and front-end login flows before upgrading; set
+  `requires_admin_access: true` to keep MFA for CMS users only. README section 10 and "Upgrading to 1.14".
+
+### Added
+
+- WebAuthn Signal API: the site tells the browser which passkeys it knows (`signalAllAcceptedCredentials()`,
+  `signalCurrentUserDetails()` for the signed-in member; `signalUnknownCredential()` after a passkey login
+  with a passkey the site does not know), so a password manager can hide one the site removed.
+  Feature-detected, never blocking; the failed login's answer stays uniform. `PasskeyLogin.signal_credentials`
+  (default true). README section 8.
+
+- `Restruct\MFABundle\Extensions\ProfileFormExtension.redact_profile_fields`: Member fields left out of
+  the member's own profile (`admin/myprofile`) only, default `['FailedLoginCount']` (the member could reset
+  their own failed-login counter); an administrator editing the member in Security keeps them. README
+  section 11.
+- README section 4: with `show_mfa_settings: true`, check "MFA Required" after the first build of a new
+  site; other code that creates the SiteConfig row earlier in the same build leaves it off (#2, documented
+  instead of a schema marker).
+
+### Fixed
+
+- The own profile before sudo mode showed upstream's MFA settings field as its raw value (the member
+  ID); it is left out until the password check and shown after it.
+- A member with neither first name nor surname could not register or use a passkey on upstream's MFA
+  screen: upstream's WebAuthn handlers passed `Member::getName()` (null) to webauthn-lib, a TypeError and
+  a 500. The bundle's handlers (`PasskeyRegisterHandler`, the new `PasskeyVerifyHandler`) use the email
+  as name then.
+- README section 8: in the profile, passkeys are managed in sudo mode only (the fresh-login window
+  covers the offer after login).
+
 ## 1.13.0 (2026-12-15)
 
 ### Changed

@@ -66,7 +66,9 @@ class ProfileAccessTest extends FunctionalTest
         'Locale',
         # Upstream's Member::getCMSFields() keeps it while lock_out_after_incorrect_logins is set; the
         # member can only change their own counter, which a successful login resets anyway
-        'FailedLoginCount',
+        # Since 1.14 left out of the own profile by default (ProfileFormExtension.redact_profile_fields,
+        # mic 2026-12-15; ProfileFormTest covers it)
+        // 'FailedLoginCount',
         'ClassName',
         'ID',
     ];

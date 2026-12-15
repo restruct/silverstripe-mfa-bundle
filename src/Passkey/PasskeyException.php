@@ -23,11 +23,21 @@ class PasskeyException extends RuntimeException
      */
     public const CODE_NOT_VERIFIED = 1;
 
-    public static function loginFailed(?Throwable $previous = null): static
+    /**
+     * Exception code of a login failure because this site does not know the passkey: no such member for
+     * its user handle, or no such credential for that member. The message stays the uniform one; the
+     * passkey login answer adds a hint for the WebAuthn Signal API (PasskeySecurityExtension).
+     */
+    public const CODE_UNKNOWN_CREDENTIAL = 2;
+
+    /**
+     * @param int $code 0, or CODE_UNKNOWN_CREDENTIAL (same message, see there)
+     */
+    public static function loginFailed(?Throwable $previous = null, int $code = 0): static
     {
         return new static(
             _t(__CLASS__ . '.LOGIN_FAILED', 'That passkey could not be used to sign in. Try again, or use your email and password.'),
-            0,
+            $code,
             $previous
         );
     }

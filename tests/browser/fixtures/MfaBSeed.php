@@ -39,9 +39,11 @@ class MfaBSeed extends DataObject
         'mfab-keyholder-5@example.com',
     ];
 
-    # Members for the passkey specs: no CMS access, so MFA does not ask them to set anything up (mfa's
-    # requires_admin_access) and a passkey may be their whole login; once they have one, a password login
-    # asks for it (the bundle's EnforcementManager). One per spec.
+    # Members for the passkey specs: no CMS access and no method. Since 1.14 MFA asks every member to set
+    # up a method (the bundle's requires_admin_access: false), so the specs of the offer after login run
+    # with MFA for CMS users only (the =cmsonly variant, the README's revert), where MFA does not ask them
+    # to set anything up and a passkey may be their whole login; once they have one, a password login asks
+    # for it (the bundle's EnforcementManager). One per spec.
     public const PASSKEY_MEMBERS = [
         'mfab-passkey-1@example.com',
         'mfab-passkey-2@example.com',
@@ -63,6 +65,10 @@ class MfaBSeed extends DataObject
         'mfab-frontend-3@example.com',
         'mfab-frontend-4@example.com',
         'mfab-frontend-5@example.com',
+        # The setup prompt by default (1.14): the authenticator app registered on the MFA screen
+        'mfab-frontend-6@example.com',
+        # The own profile before and after sudo mode: MFA settings field and redacted fields (1.14)
+        'mfab-frontend-7@example.com',
     ];
 
     public function requireDefaultRecords()

@@ -45,6 +45,16 @@ async function withoutAutofill(page: Page): Promise<void> {
     });
 }
 
+/**
+ * MFA for CMS users only (the =cmsonly fixture variant: requires_admin_access: true, the README's revert
+ * from the 1.14 default). The offer after login goes to a member without CMS access and without a method
+ * only there; with the bundle's default they meet the MFA setup prompt instead (mic, 2026-12-15), which
+ * profile.spec.ts covers. Set again after clearCookies(), which drops it.
+ */
+async function cmsUsersOnly(page: Page, url: string): Promise<void> {
+    await page.context().addCookies([{ name: 'mfab-browser-variant', value: 'cmsonly', url }]);
+}
+
 async function passwordLogin(page: Page, email: string, backURL = '/'): Promise<void> {
     await page.goto(`/Security/login?BackURL=${encodeURIComponent(backURL)}`);
     await page.locator('input[name="Email"]').fill(email);
@@ -55,6 +65,7 @@ async function passwordLogin(page: Page, email: string, backURL = '/'): Promise<
 test('offer after login, set up a passkey, then sign in with it alone', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
 
     // No passkey yet: the first page after the password login is the offer
     await passwordLogin(v.page, 'mfab-passkey-1@example.com');
@@ -85,6 +96,7 @@ test('offer after login, set up a passkey, then sign in with it alone', async ({
 test('a saved passkey signs in from the email field\'s autofill', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-3@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -102,6 +114,7 @@ test('a saved passkey signs in from the email field\'s autofill', async ({ brows
 test('"Not now" skips the offer and it is not shown again', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
 
     // The offer comes on the first ordinary page after the login (never on a Security/ URL)
     await passwordLogin(v.page, 'mfab-passkey-2@example.com', '/');
@@ -113,6 +126,7 @@ test('"Not now" skips the offer and it is not shown again', async ({ browser, ba
 
     // Snoozed: the next password login goes straight through
     await v.page.context().clearCookies();
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-2@example.com', '/');
     await expect(v.page).not.toHaveURL(/passkeyoffer/);
     await v.done();
@@ -158,6 +172,7 @@ test('a passkey app that does not verify the person is told so, and does not sig
             automaticPresenceSimulation: true,
         },
     });
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-4@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -232,6 +247,7 @@ test('the login card and the offer keep the width of the login fields', async ({
     // The passkey block (help line included) does not widen the card beyond its fields
     expect((await v.page.locator('.passkey-login__help').boundingBox())!.width).toBeLessThanOrEqual(field.width + 1);
 
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-5@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await expect(v.page.getByRole('button', { name: 'Set up a passkey' })).toBeVisible();
@@ -273,7 +289,9 @@ test('add, rename and remove a passkey in the CMS profile', async ({ browser, ba
 // --- MFA for members without CMS access, and recovery codes with the first passkey (mic, 2026-12-14) ---
 
 /** Set up a passkey on the offer after a password login; returns the recovery codes it shows. */
-async function setUpPasskeyFromOffer(page: Page, email: string): Promise<string[]> {
+async function setUpPasskeyFromOffer(page: Page, email: string, url: string): Promise<string[]> {
+    // The offer, with MFA for CMS users only; the MFA step after it happens with either setting
+    await cmsUsersOnly(page, url);
     await passwordLogin(page, email);
     await expect(page).toHaveURL(/\/Security\/passkeyoffer/);
     await page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -288,6 +306,7 @@ async function setUpPasskeyFromOffer(page: Page, email: string): Promise<string[
 test('the first passkey from the offer comes with recovery codes, shown once', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-6@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -319,7 +338,7 @@ test('the first passkey from the offer comes with recovery codes, shown once', a
 test('without CMS access, a password login lands on the MFA step and a recovery code finishes it', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
-    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com');
+    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com', onLocalhost(baseURL));
     expect(codes).toHaveLength(15);
 
     await withoutAutofill(v.page);
@@ -342,7 +361,7 @@ test('without CMS access, a password login lands on the MFA step and a recovery 
 test('without CMS access, a wrong recovery code does not sign in', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 401/]);
     await addVirtualAuthenticator(v.page);
-    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com');
+    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com', onLocalhost(baseURL));
 
     await withoutAutofill(v.page);
     await v.page.context().clearCookies();
@@ -387,5 +406,140 @@ test('the first passkey in the CMS profile comes with recovery codes', async ({ 
     // method), so later runs of the login setup still get "Setup later"
     await list.getByRole('button', { name: 'Remove' }).click();
     await expect(list.locator('tbody tr')).toHaveCount(0);
+    await v.done();
+});
+
+// --- WebAuthn Signal API (README "Passkeys the site no longer knows") ---
+// Chrome 132+ has the three static methods; these specs replace them with recorders (kept in
+// localStorage, so a record survives the page change of a login), or remove them, to check what
+// passkey.js and passkey-admin.js call and that nothing depends on them.
+
+type SignalCall = { name: string; options: Record<string, unknown> };
+
+async function recordSignals(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const api = (window as any).PublicKeyCredential;
+        for (const name of ['signalUnknownCredential', 'signalAllAcceptedCredentials', 'signalCurrentUserDetails']) {
+            api[name] = (options: unknown) => {
+                const calls = JSON.parse(localStorage.getItem('mfab-signals') || '[]');
+                calls.push({ name, options });
+                localStorage.setItem('mfab-signals', JSON.stringify(calls));
+                return Promise.resolve();
+            };
+        }
+    });
+}
+
+async function signalCalls(page: Page, name: string): Promise<SignalCall[]> {
+    const calls: SignalCall[] = await page.evaluate(() => JSON.parse(localStorage.getItem('mfab-signals') || '[]'));
+    return calls.filter((call) => call.name === name);
+}
+
+/** standard base64 (as CDP reports credential IDs and user handles) to base64url, as the Signal API takes them */
+function b64url(value: string): string {
+    return value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function adminInProfile(page: Page): Promise<void> {
+    // The admin, through the grace period's "Setup later", as login.setup.ts does
+    await page.goto('/Security/login?BackURL=/admin');
+    await page.locator('input[name="Email"]').fill('admin');
+    await page.locator('input[name="Password"]').fill('admin');
+    await page.locator('[name="action_doLogin"]').click();
+    await page.getByRole('button', { name: 'Setup later' }).click();
+    await expect(page.locator('.cms-menu')).toBeVisible();
+    await ensureSudoMode(page);
+    await page.goto('/admin/myprofile');
+    await expect(page.locator('.passkey-list')).toBeVisible();
+}
+
+test('Signal API: the site tells the browser which passkeys it knows, and which one it does not', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 400/]);
+    const cdp = await v.page.context().newCDPSession(v.page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    });
+    await recordSignals(v.page);
+    v.page.on('dialog', (dialog) => dialog.accept());
+    await adminInProfile(v.page);
+
+    // Added in the profile: the browser is told the full list, with the member's user handle and name
+    const list = v.page.locator('.passkey-list');
+    await list.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(1);
+    const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+    expect(credentials).toHaveLength(1);
+    const credentialId = b64url(credentials[0].credentialId);
+    const userId = b64url(credentials[0].userHandle!);
+    await expect.poll(async () => (await signalCalls(v.page, 'signalAllAcceptedCredentials')).at(-1)?.options).toEqual({
+        rpId: 'localhost',
+        userId,
+        allAcceptedCredentialIds: [credentialId],
+    });
+    const details = (await signalCalls(v.page, 'signalCurrentUserDetails')).at(-1)!.options;
+    expect(details).toMatchObject({ rpId: 'localhost', userId });
+    expect(typeof details.name).toBe('string');
+    const panel = list.locator('.passkey-codes');
+    if (await panel.isVisible()) {
+        await panel.getByRole('button', { name: 'I have saved them' }).click();
+    }
+
+    // Removed: the list without it (an empty list: the site knows no passkey of this member any more)
+    await list.getByRole('button', { name: 'Remove' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(0);
+    await expect.poll(async () => (await signalCalls(v.page, 'signalAllAcceptedCredentials')).at(-1)?.options).toEqual({
+        rpId: 'localhost',
+        userId,
+        allAcceptedCredentialIds: [],
+    });
+
+    // The passkey is still in the authenticator: signing in with it gets the uniform message, and the
+    // browser is told this one credential is unknown (no user handle, no list)
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await v.page.goto('/Security/login');
+    await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'That passkey could not be used to sign in. Try again, or use your email and password.'
+    );
+    await expect.poll(async () => (await signalCalls(v.page, 'signalUnknownCredential')).map((call) => call.options)).toEqual([
+        { rpId: 'localhost', credentialId },
+    ]);
+    await v.done();
+});
+
+test('Signal API absent (Firefox, older browsers): adding, removing and a failed passkey login work as before', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 400/]);
+    await addVirtualAuthenticator(v.page);
+    await v.page.addInitScript(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const api = (window as any).PublicKeyCredential;
+        for (const name of ['signalUnknownCredential', 'signalAllAcceptedCredentials', 'signalCurrentUserDetails']) {
+            Object.defineProperty(api, name, { value: undefined, configurable: true, writable: true });
+        }
+    });
+    v.page.on('dialog', (dialog) => dialog.accept());
+    await adminInProfile(v.page);
+    expect(await v.page.evaluate(() => typeof PublicKeyCredential.signalAllAcceptedCredentials)).toBe('undefined');
+
+    const list = v.page.locator('.passkey-list');
+    await list.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(1);
+    const panel = list.locator('.passkey-codes');
+    if (await panel.isVisible()) {
+        await panel.getByRole('button', { name: 'I have saved them' }).click();
+    }
+    await list.getByRole('button', { name: 'Remove' }).click();
+    await expect(list.locator('tbody tr')).toHaveCount(0);
+
+    await withoutAutofill(v.page);
+    await v.page.context().clearCookies();
+    await v.page.goto('/Security/login');
+    await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'That passkey could not be used to sign in. Try again, or use your email and password.'
+    );
     await v.done();
 });

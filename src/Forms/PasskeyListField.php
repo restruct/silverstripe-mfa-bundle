@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Restruct\MFABundle\Forms;
 
 use Restruct\MFABundle\Passkey\PasskeyCredentials;
+use Restruct\MFABundle\Passkey\PasskeyLogin;
 use SilverStripe\Forms\FormField;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
@@ -57,6 +58,21 @@ class PasskeyListField extends FormField
                 'LoginCapable' => $passkey['loginCapable'],
             ]);
         }, PasskeyCredentials::forMember($this->member)->describe()));
+    }
+
+    /**
+     * The member's passkeys for the WebAuthn Signal API as JSON (PasskeyCredentials::signalDetails()), for
+     * passkey-admin.js to tell the browser on load which passkeys this site still knows: an administrator
+     * may have deleted them, or an MFA reset replaced them. Only on the signed-in member's own record (it
+     * lists their credential IDs and user handle), and only while PasskeyLogin.signal_credentials is on.
+     */
+    public function SignalDetails(): ?string
+    {
+        $current = Security::getCurrentUser();
+        if (!PasskeyLogin::signalsEnabled() || !$current || (int) $current->ID !== (int) $this->member->ID) {
+            return null;
+        }
+        return (string) json_encode(PasskeyCredentials::forMember($this->member)->signalDetails());
     }
 
     public function SecurityLink(string $action): string
