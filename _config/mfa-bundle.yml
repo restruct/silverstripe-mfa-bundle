@@ -81,6 +81,11 @@ SilverStripe\Security\Member:
     - Restruct\MFABundle\Extensions\MemberMFAAdminExtension
     # Trusted devices: the member's list with revoke, and revoke-all on a password change
     - Restruct\MFABundle\Extensions\TrustedDeviceMemberExtension
+    # The member's own profile (admin/myprofile): redacted fields, and no MFA settings field before sudo
+    # mode. Leave a field in the profile with an empty or shorter list in the project's YAML:
+    #   Restruct\MFABundle\Extensions\ProfileFormExtension:
+    #     redact_profile_fields: []
+    - Restruct\MFABundle\Extensions\ProfileFormExtension
 
 # Trusted devices: the opt-in "remember this device" checkbox (only while TrustedDevice.enabled)
 SilverStripe\Security\MemberAuthenticator\MemberLoginForm:
