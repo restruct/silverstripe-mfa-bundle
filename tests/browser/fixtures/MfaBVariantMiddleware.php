@@ -10,6 +10,7 @@ use SilverStripe\Control\Middleware\HTTPMiddleware;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\MFA\Service\EnforcementManager;
 use SilverStripe\ORM\FieldType\DBDatetime;
+use SilverStripe\SiteConfig\SiteConfig;
 
 /**
  * BROWSER-TEST FIXTURE ONLY - lets one spec register TOTP with the bundle's TOTPConfigExtension
@@ -24,6 +25,10 @@ use SilverStripe\ORM\FieldType\DBDatetime;
  * A second cookie, mfab-browser-clock=<seconds>, moves the server's clock (DBDatetime::now()) that many
  * seconds ahead for that request, so a spec reaches the end of the passkey offer's fresh-login window
  * (PasskeyLogin.fresh_login_minutes) without waiting for it.
+ * mfab-browser-variant=graceover ends the MFA grace period for that request (MFAGracePeriodExpires
+ * yesterday, written and put back after the request; the specs run one at a time), so setting up MFA is
+ * mandatory (prompt-offer.spec.ts).
+ *
  * See MfaBSeed for why this never loads in a real install.
  */
 class MfaBVariantMiddleware implements HTTPMiddleware
@@ -49,6 +54,18 @@ class MfaBVariantMiddleware implements HTTPMiddleware
         $offset = (int) Cookie::get('mfab-browser-clock');
         if ($offset > 0) {
             DBDatetime::set_mock_now(date('Y-m-d H:i:s', time() + $offset));
+        }
+        if ($variant === 'graceover') {
+            $config = SiteConfig::current_site_config();
+            $saved = $config->MFAGracePeriodExpires;
+            $config->MFAGracePeriodExpires = date('Y-m-d', strtotime('-1 day'));
+            $config->write();
+            try {
+                return $delegate($request);
+            } finally {
+                $config->MFAGracePeriodExpires = $saved;
+                $config->write();
+            }
         }
         return $delegate($request);
     }

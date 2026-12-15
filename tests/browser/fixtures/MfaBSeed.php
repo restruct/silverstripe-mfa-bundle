@@ -78,6 +78,17 @@ class MfaBSeed extends DataObject
         'mfab-frontend-9@example.com',
     ];
 
+    # Members without CMS access and without a method, for prompt-offer.spec.ts: with the bundle's defaults
+    # (MFA for every member, in the grace period) their password login shows the passkey offer instead of
+    # upstream's setup prompt (1.15, mic 2026-12-15). One per spec.
+    public const PROMPT_MEMBERS = [
+        'mfab-prompt-1@example.com',
+        'mfab-prompt-2@example.com',
+        'mfab-prompt-3@example.com',
+        'mfab-prompt-4@example.com',
+        'mfab-prompt-5@example.com',
+    ];
+
     public function requireDefaultRecords()
     {
         parent::requireDefaultRecords();
@@ -127,6 +138,16 @@ class MfaBSeed extends DataObject
         foreach (self::FRONTEND_MEMBERS as $i => $email) {
             $member = Member::create([
                 'FirstName' => 'Frontend',
+                'Surname' => (string) ($i + 1),
+                'Email' => $email,
+            ]);
+            $member->write();
+            $member->changePassword(self::PASSWORD);
+        }
+
+        foreach (self::PROMPT_MEMBERS as $i => $email) {
+            $member = Member::create([
+                'FirstName' => 'Prompt',
                 'Surname' => (string) ($i + 1),
                 'Email' => $email,
             ]);
