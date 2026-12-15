@@ -9,6 +9,7 @@ use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyRegisterHandler;
 use Restruct\MFABundle\Passkey\PasskeyService;
+use Restruct\MFABundle\Service\BackupCodeIssuer;
 use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
@@ -17,6 +18,8 @@ use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\SapphireTest;
+use SilverStripe\MFA\Model\RegisteredMethod;
+use SilverStripe\MFA\Service\EnforcementManager;
 use SilverStripe\MFA\Service\RegisteredMethodManager;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Group;
@@ -26,6 +29,7 @@ use SilverStripe\Security\MemberAuthenticator\MemberAuthenticator;
 use SilverStripe\Security\Permission;
 use SilverStripe\Security\Security;
 use SilverStripe\SiteConfig\SiteConfig;
+use SilverStripe\TOTP\Method as TOTPMethod;
 use SilverStripe\WebAuthn\Method as WebAuthnMethod;
 use SilverStripe\WebAuthn\RegisterHandler;
 
@@ -337,6 +341,9 @@ class PasskeyLoginTest extends SapphireTest
 
     public function testOfferAfterPasswordLogin()
     {
+        # Upstream's requires_admin_access: true (the bundle's default up to 1.13, a site's revert since
+        # 1.14): MFA does not apply to this member without CMS access, so a passkey may be their whole login
+        Config::modify()->set(EnforcementManager::class, 'requires_admin_access', true);
         $member = $this->createMember('offer@example.test');
         $request = $this->requestWithSession();
         $handler = $this->loginHandler($request);
@@ -358,6 +365,24 @@ class PasskeyLoginTest extends SapphireTest
         $this->register($member, new SoftAuthenticator());
         $handler->extend('afterLogin', $member);
         $this->assertNull($this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'has a passkey');
+    }
+
+    /**
+     * Since 1.14 MFA applies to every member (mic, 2026-12-15): a member without CMS access and without a
+     * method gets upstream's setup prompt at login (where they can register a passkey), not the offer; a
+     * member with a complete setup (a method and recovery codes) but no passkey gets the offer.
+     */
+    public function testOfferByDefaultOnlyAfterACompleteSetup()
+    {
+        $member = $this->createMember('offer-default@example.test');
+        $handler = $this->loginHandler($this->requestWithSession());
+        $handler->extend('afterLogin', $member);
+        $this->assertNull($this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'no method yet: the setup prompt, no offer');
+
+        RegisteredMethod::create(['MemberID' => $member->ID, 'MethodClassName' => TOTPMethod::class, 'Data' => '{}'])->write();
+        $this->assertNotEmpty(BackupCodeIssuer::singleton()->issueIfMissing($member), 'control: recovery codes');
+        $handler->extend('afterLogin', $member);
+        $this->assertTrue((bool) $this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'complete setup: offered');
     }
 
     public function testNoOfferWhileTheMfaSetupIsUnfinished()
