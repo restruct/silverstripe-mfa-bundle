@@ -55,6 +55,16 @@ class MfaBSeed extends DataObject
         'mfab-passkey-8@example.com',
     ];
 
+    # Members without CMS access and without a method, for profile.spec.ts: the profile and its passkey list,
+    # the admin URLs that stay closed, and the MFA opt-in (mic, 2026-12-15). One per spec.
+    public const FRONTEND_MEMBERS = [
+        'mfab-frontend-1@example.com',
+        'mfab-frontend-2@example.com',
+        'mfab-frontend-3@example.com',
+        'mfab-frontend-4@example.com',
+        'mfab-frontend-5@example.com',
+    ];
+
     public function requireDefaultRecords()
     {
         parent::requireDefaultRecords();
@@ -99,6 +109,16 @@ class MfaBSeed extends DataObject
                 'MemberID' => $member->ID,
             ]);
             $method->write();
+        }
+
+        foreach (self::FRONTEND_MEMBERS as $i => $email) {
+            $member = Member::create([
+                'FirstName' => 'Frontend',
+                'Surname' => (string) ($i + 1),
+                'Email' => $email,
+            ]);
+            $member->write();
+            $member->changePassword(self::PASSWORD);
         }
 
         foreach (self::PASSKEY_MEMBERS as $i => $email) {
