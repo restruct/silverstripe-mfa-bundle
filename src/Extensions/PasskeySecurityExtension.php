@@ -9,11 +9,10 @@ use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
-use SilverStripe\Admin\CMSProfileController;
-use SilverStripe\Control\Controller;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Control\HTTPResponse_Exception;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Extension;
 use SilverStripe\Core\Injector\Injector;
@@ -59,6 +58,12 @@ class PasskeySecurityExtension extends Extension
      * Session key: when the last password login of this session happened (PasskeyLoginHandlerExtension).
      */
     public const SESSION_FRESH_LOGIN = 'MFABundle.Passkey.FreshLogin';
+
+    /**
+     * "code" of the JSON answer when the member may no longer change passkeys: the fresh-login window
+     * ended and they are not in sudo mode. The offer page shows its "page expired" notice for it.
+     */
+    public const CODE_EXPIRED = 'expired';
 
     /**
      * Merged into the Security controller's own allowed_actions.
@@ -206,8 +211,13 @@ class PasskeySecurityExtension extends Extension
         }
         Requirements::javascript('restruct/silverstripe-mfa-bundle: client/dist/js/passkey.js', ['defer' => true]);
         Requirements::css('restruct/silverstripe-mfa-bundle: client/dist/css/passkey.css');
+        # The offer's own layout (mic, 2026-12-15, v4): no heading above the button, so login-forms' page
+        # header (the page title) is hidden on this page, whatever the theme does with it elsewhere; and
+        # the "page expired" notice
+        Requirements::css('restruct/silverstripe-mfa-bundle: client/dist/css/passkey-offer.css');
 
         $owner = $this->getOwner();
+        $expiresIn = $this->secondsLeftToManage($request);
         $form = Form::create(
             $owner,
             'PasskeyOfferForm',
@@ -217,18 +227,27 @@ class PasskeySecurityExtension extends Extension
                     # The offer's last paragraph: does the member already have a second factor to sign in
                     # with? Recovery codes alone do not count (they are the fallback of one)
                     'HasSecondFactor' => $this->hasSecondFactor($member),
-                    # "Manage your passkeys": the member's own CMS profile, which the bundle opens to every
+                    # Seconds until "Set up a passkey" stops working (the fresh window), for passkey.js to
+                    # show the "page expired" notice before a click; null in sudo mode (see method)
+                    'HasExpiry' => $expiresIn !== null,
+                    'ExpiresIn' => (int) $expiresIn,
+                    # "Manage your settings": the member's own CMS profile, which the bundle opens to every
                     # member; no link where a site closed it again (it would answer 403)
-                    'ProfileLink' => CMSProfileController::singleton()->canView($member)
-                        ? Controller::join_links(Director::baseURL(), CMSProfileController::singleton()->Link())
-                        : null,
+                    'ProfileLink' => ProfileFormExtension::profileLinkFor($member),
+                    # In PHP, not <%t %> in the attribute: the text has double quotes (ATT escapes them)
+                    'MsgFailed' => _t(
+                        'Restruct\\MFABundle\\Passkey.OFFER_FAILED',
+                        'We couldn\'t set up your passkey. Try again or choose "Not now".'
+                    ),
                 ])->renderWith('Restruct\\MFABundle\\Passkey\\PasskeyOffer')),
                 HiddenField::create('BackURL', null, $backURL)
             ),
+            # "Not now" is in the template (v4 layout: above "How it works", below the form's fields); the
+            # form posts to passkeyoffersnooze whichever button submits it
             FieldList::create(
-                FormAction::create('passkeyoffersnooze', _t(__CLASS__ . '.NOT_NOW', 'Not now'))
-                    ->setUseButtonTag(true)
-                    ->addExtraClass('passkey-offer__later btn-secondary')
+                // FormAction::create('passkeyoffersnooze', _t(__CLASS__ . '.NOT_NOW', 'Not now'))
+                //     ->setUseButtonTag(true)
+                //     ->addExtraClass('passkey-offer__later btn-secondary')
             )
         );
         $form->setFormAction($owner->Link('passkeyoffersnooze'));
@@ -239,6 +258,22 @@ class PasskeySecurityExtension extends Extension
             'Content' => DBField::create_field('HTMLFragment', ''),
             'Form' => $form,
         ])->renderWith($owner->getTemplatesFor('passkeyoffer'));
+    }
+
+    /**
+     * Seconds left in this session's fresh-login window (0 once it ended), or null while the member is in
+     * sudo mode: the endpoints then allow changes for as long as sudo mode lasts, which the framework's
+     * SudoModeServiceInterface does not tell (only check()). Without an end the page shows no notice of
+     * its own; the endpoints' CODE_EXPIRED answer still covers a click after sudo mode ended.
+     */
+    protected function secondsLeftToManage(HTTPRequest $request): ?int
+    {
+        $session = $request->getSession();
+        if (Injector::inst()->get(SudoModeServiceInterface::class)->check($session)) {
+            return null;
+        }
+        $end = (int) $session->get(static::SESSION_FRESH_LOGIN) + PasskeyLogin::freshLoginSeconds();
+        return max(0, $end - DBDatetime::now()->getTimestamp());
     }
 
     /**
@@ -331,10 +366,19 @@ class PasskeySecurityExtension extends Extension
             >= DBDatetime::now()->getTimestamp();
         $sudo = Injector::inst()->get(SudoModeServiceInterface::class)->check($session);
         if (!$fresh && !$sudo) {
-            $this->getOwner()->httpError(403, _t(
-                __CLASS__ . '.SUDO_REQUIRED',
-                'For your security, please verify your password again before changing your passkeys.'
-            ));
+            # JSON with its own code, not httpError()'s page: passkey.js shows "this page has expired" on
+            # the offer (a retry cannot help there) and this message in the profile
+            // $this->getOwner()->httpError(403, _t(
+            //     __CLASS__ . '.SUDO_REQUIRED',
+            //     'For your security, please verify your password again before changing your passkeys.'
+            // ));
+            throw new HTTPResponse_Exception($this->json([
+                'error' => _t(
+                    __CLASS__ . '.SUDO_REQUIRED',
+                    'For your security, please verify your password again before changing your passkeys.'
+                ),
+                'code' => static::CODE_EXPIRED,
+            ], 403));
         }
         return $member;
     }

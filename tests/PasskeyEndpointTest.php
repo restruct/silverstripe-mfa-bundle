@@ -282,6 +282,64 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertSame([], $result['passkeys']);
     }
 
+    /**
+     * The offer page opened, "Set up a passkey" clicked after the fresh window ended (mic, 2026-12-15:
+     * 14 minutes later): a JSON answer with its own code, so the page can say the page expired instead
+     * of "Please try again", which a retry cannot fix.
+     */
+    public function testAnEndedFreshWindowAnswersJsonWithItsOwnCode()
+    {
+        $member = Member::create(['Email' => 'expired@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        DBDatetime::set_mock_now('2026-12-15 12:00:00');
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+        $this->assertSame(200, $this->post('Security/passkeyregisteroptions', [])->getStatusCode(), 'control: within the window');
+
+        DBDatetime::set_mock_now('2026-12-15 12:14:00');
+        $response = $this->post('Security/passkeyregisteroptions', []);
+        $this->assertSame(403, $response->getStatusCode());
+        $this->assertStringStartsWith('application/json', (string) $response->getHeader('Content-Type'));
+        $body = json_decode((string) $response->getBody(), true);
+        $this->assertSame(PasskeySecurityExtension::CODE_EXPIRED, $body['code'] ?? null);
+        $this->assertNotEmpty($body['error'] ?? null);
+
+        # The same answer for the other managing endpoints (the profile's list uses them in sudo mode)
+        $response = $this->post('Security/passkeyregister', ['Credential' => '{}']);
+        $this->assertSame(403, $response->getStatusCode());
+        $this->assertSame(PasskeySecurityExtension::CODE_EXPIRED, json_decode((string) $response->getBody(), true)['code'] ?? null);
+    }
+
+    /**
+     * The offer page knows when its window ends: seconds left (not a timestamp, so a wrong clock on the
+     * member's device does not matter), for passkey.js to show the notice before a click.
+     */
+    public function testOfferPageCarriesTheSecondsLeftInTheFreshWindow()
+    {
+        $member = Member::create(['Email' => 'secondsleft@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        DBDatetime::set_mock_now('2026-12-15 12:00:00');
+        $this->session()->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+
+        DBDatetime::set_mock_now('2026-12-15 12:04:00');
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('data-expires-in="' . (PasskeyLogin::freshLoginSeconds() - 240) . '"', $body);
+        $this->assertStringContainsString('data-msg-expired="', $body);
+
+        # Already ended: 0, the notice shows at once
+        DBDatetime::set_mock_now('2026-12-15 12:30:00');
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('data-expires-in="0"', $body);
+
+        # In sudo mode the endpoints allow it beyond the window, and the page cannot know until when:
+        # no client-side end, the server's answer still covers a click after sudo mode ended
+        Injector::inst()->get(SudoModeServiceInterface::class)->activate($this->session());
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('data-passkey-offer', $body, 'control: the offer');
+        $this->assertStringNotContainsString('data-expires-in', $body);
+    }
+
     public function testLastPasskeyIsNotReportedRemovedWhileMfaIsRequired()
     {
         # MFA required and the passkey is the member's only method: upstream refuses to remove it
@@ -501,6 +559,64 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertStringContainsString('data-passkey-offer', $body);
         $this->assertStringContainsString('data-passkey-register-button', $body);
         $this->assertStringContainsString('client/dist/js/passkey.js', $body);
+    }
+
+    /**
+     * The offer's layout as approved by mic on 2026-12-15 (v4), top to bottom: "Set up a passkey", the
+     * error line, the help line, the A/B line, "Not now", "How it works" with two lines, "Manage your
+     * settings". No heading above the button: the page title stays for the browser tab, and the offer's
+     * stylesheet hides login-forms' page header that would show it.
+     */
+    public function testOfferLayoutInTheApprovedOrder()
+    {
+        $member = Member::create(['Email' => 'offerorder@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $body = $this->apostrophes((string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody());
+        $form = substr($body, (int) strpos($body, '<form'));
+        $order = [
+            'data-passkey-register-button',
+            'data-passkey-message',
+            'Next time, sign in with your fingerprint, face or device PIN. It&#039;s faster and safer than a password and a code.',
+            'You can still use your password, but you&#039;ll also need your passkey.',
+            'passkey-offer__later',
+            'How it works',
+            'Your device checks your fingerprint, face or PIN. This site never receives or stores any of them.',
+            'Your device saves the passkey for this site. A fake sign-in page can&#039;t use it.',
+            'Manage your settings',
+        ];
+        $last = -1;
+        foreach ($order as $needle) {
+            $position = strpos($form, $needle);
+            $this->assertNotFalse($position, 'present: ' . $needle);
+            $this->assertGreaterThan($last, $position, 'in order: ' . $needle);
+            $last = $position;
+        }
+        # "Not now" submits the form to the snooze action; the error line's text is the approved one
+        $this->assertMatchesRegularExpression('#<button type="submit" name="action_passkeyoffersnooze"[^>]*>\s*Not now\s*</button>#', $form);
+        $this->assertStringContainsString('data-msg-failed="We couldn&#039;t set up your passkey. Try again or choose &quot;Not now&quot;."', $form);
+        # No heading above the button: the page header is hidden on this page only
+        $this->assertStringContainsString('client/dist/css/passkey-offer.css', $body);
+        $this->logOut();
+        $this->assertStringNotContainsString('passkey-offer.css', (string) $this->get('Security/login')->getBody());
+    }
+
+    /**
+     * "Manage your settings" on the signed-in login screen too ("You're logged in as ..."), where the
+     * profile is open to the member (mic, 2026-12-15); not for a visitor, nor where a site closed it.
+     */
+    public function testTheSignedInLoginScreenLinksToTheProfile()
+    {
+        $this->assertStringNotContainsString('Manage your settings', (string) $this->get('Security/login')->getBody(), 'not for a visitor');
+        $member = Member::create(['Email' => 'loginlink@example.test', 'FirstName' => 'Linked']);
+        $member->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/login')->getBody();
+        $this->assertStringContainsString('logged in as Linked', $body, 'control: the signed-in screen');
+        $this->assertMatchesRegularExpression('#<a [^>]*href="/?admin/myprofile"[^>]*>\s*Manage your settings\s*</a>#', $body);
+
+        Config::modify()->set(CMSProfileController::class, 'required_permission_codes', 'CMS_ACCESS');
+        $this->assertStringNotContainsString('Manage your settings', (string) $this->get('Security/login')->getBody());
     }
 
     public function testOfferPageLinksToThePasskeysInTheProfile()

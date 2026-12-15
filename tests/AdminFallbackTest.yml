@@ -1,0 +1,20 @@
+# A member in no group (only their own profile), and an editor with one CMS section (pages).
+SilverStripe\Security\Group:
+  editors:
+    Title: Fallback test editors
+    Code: fallback-test-editors
+
+SilverStripe\Security\Permission:
+  editors-pages:
+    Code: CMS_ACCESS_CMSMain
+    Group: =>SilverStripe\Security\Group.editors
+
+SilverStripe\Security\Member:
+  # No group: no CMS access
+  visitor:
+    FirstName: Visitor
+    Email: visitor@example.com
+  editor:
+    FirstName: Editor
+    Email: editor@example.com
+    Groups: =>SilverStripe\Security\Group.editors
