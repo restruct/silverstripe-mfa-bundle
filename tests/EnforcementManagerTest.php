@@ -4,6 +4,8 @@ namespace Restruct\MFABundle\Tests;
 
 use OTPHP\TOTP;
 use Restruct\MFABundle\Model\TrustedDevice;
+use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
+use SilverStripe\Control\Director;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Environment;
 use SilverStripe\Core\Injector\Injector;
@@ -42,6 +44,9 @@ class EnforcementManagerTest extends FunctionalTest
 
     private ?string $previousKey = null;
 
+    /** EnforcementManager.requires_admin_access as the bundle's YAML sets it */
+    private mixed $bundleDefault = null;
+
     /**
      * Plain recovery codes of visitorWithMethod (only their hashes are stored)
      *
@@ -56,6 +61,8 @@ class EnforcementManagerTest extends FunctionalTest
         Environment::setEnv('SS_MFA_SECRET_KEY', self::MFA_KEY);
         # MFA itself on, whatever the environment says (upstream switches it off when BYPASS_MFA is set)
         Config::modify()->set(EnforcementManager::class, 'enabled', true);
+        # The bundle's own value, before this test changes it (useBundleDefault())
+        $this->bundleDefault = Config::inst()->get(EnforcementManager::class, 'requires_admin_access');
         # Upstream's default, stated: the rule under test is about members it leaves out
         Config::modify()->set(EnforcementManager::class, 'requires_admin_access', true);
         # Not required, no grace period: a CMS member without a method may still be prompted (upstream),
@@ -263,7 +270,75 @@ class EnforcementManagerTest extends FunctionalTest
         $this->assertTrue($enforcement->passkeySignInAllowed($this->member('visitorWithMethod')), 'a method and recovery codes');
     }
 
+    // --- the bundle's default since 1.14 (mic, 2026-12-15): MFA for every member
+
+    /**
+     * Not opted in by the test (no requires_admin_access set): the bundle's own default. A member without
+     * CMS access and without a method gets the setup prompt, registers a passkey on upstream's MFA screen
+     * (over HTTPS: upstream's WebAuthn Method::isAvailable() is Director::is_https()), saves the recovery
+     * codes and is signed in.
+     */
+    public function testByDefaultAFrontEndMemberSetsUpAPasskeyOnTheMfaScreen(): void
+    {
+        $this->useBundleDefault();
+        Director::config()->set('alternate_base_url', 'https://localhost/');
+        $visitor = $this->member('visitorWithoutMethod');
+        $this->assertTrue($this->enforcement()->shouldRedirectToMFA($visitor), 'the setup prompt');
+        # The fixture member has no name, as a front-end sign-up with only an email: upstream's WebAuthn
+        # registration names the user entity with getName(), null here (a TypeError before 1.14)
+        $this->assertNull($visitor->getName(), 'control: no name');
+
+        $this->assertFalse($this->logIn('visitor-without@example.com'), 'the password alone does not sign in');
+        $this->assertStringContainsString('Security/login/default/mfa', (string) $this->mainSession->lastUrl());
+
+        $start = $this->get('Security/login/default/mfa/register/web-authn');
+        $this->assertSame(200, $start->getStatusCode(), $start->getBody());
+        $options = json_decode(json_encode(json_decode((string) $start->getBody(), true)['keyData']), true);
+        $authenticator = new SoftAuthenticator('localhost', 'https://localhost');
+        $finish = $this->post(
+            'Security/login/default/mfa/register/web-authn',
+            [],
+            ['Content-Type' => 'application/json'],
+            null,
+            json_encode(['credentials' => base64_encode(json_encode($authenticator->create($options)))])
+        );
+        $this->assertSame(201, $finish->getStatusCode(), $finish->getBody());
+        $this->assertEmpty($this->session()->get('loggedInAs'), 'not yet: the recovery codes come first');
+
+        $codes = $this->get('Security/login/default/mfa/register/backup-codes');
+        $this->assertSame(200, $codes->getStatusCode(), $codes->getBody());
+        $this->assertNotEmpty(json_decode((string) $codes->getBody(), true)['codes'] ?? null, 'recovery codes shown');
+        $done = $this->post(
+            'Security/login/default/mfa/register/backup-codes',
+            [],
+            ['Content-Type' => 'application/json'],
+            null,
+            json_encode([])
+        );
+        $this->assertSame(201, $done->getStatusCode(), $done->getBody());
+        $this->assertEquals($visitor->ID, $this->session()->get('loggedInAs'), 'signed in after a complete setup');
+        $this->assertSame(2, $this->member('visitorWithoutMethod')->RegisteredMFAMethods()->count(), 'passkey and recovery codes');
+    }
+
+    public function testByDefaultSetupLaterSignsInDuringTheGracePeriod(): void
+    {
+        $this->useBundleDefault();
+        $this->setMfaRequired(true, '+30 days');
+        $this->assertFalse($this->logIn('visitor-without@example.com'));
+        $this->get('Security/login/default/mfa/skip');
+        $this->assertEquals($this->member('visitorWithoutMethod')->ID, $this->session()->get('loggedInAs'), '"Setup later" signs in');
+        # and asked again at the next login, as long as MFA is required
+        $this->assertFalse($this->logIn('visitor-without@example.com'), 'asked again');
+    }
+
     // --- helpers
+
+    /** The bundle's YAML value, as a site without its own setting has it (false since 1.14) */
+    private function useBundleDefault(): void
+    {
+        $this->assertFalse($this->bundleDefault, 'control: the bundle default');
+        Config::modify()->set(EnforcementManager::class, 'requires_admin_access', $this->bundleDefault);
+    }
 
     private function optInEveryMember(): void
     {

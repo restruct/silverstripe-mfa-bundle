@@ -351,6 +351,24 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in with the passkey');
     }
 
+    /**
+     * A member with neither first name nor surname (a front-end sign-up that asks for an email only):
+     * upstream's WebAuthn handlers name the user entity with Member::getName(), which is null for them,
+     * and webauthn-lib's PublicKeyCredentialUserEntity::create() refuses a null name with a TypeError (a
+     * 500 on the MFA screen). Since 1.14 every member meets that screen.
+     */
+    public function testAPasskeyFinishesTheMfaStepOfAMemberWithoutAName()
+    {
+        Director::config()->set('alternate_base_url', 'https://localhost/');
+        [$member, $authenticator] = $this->memberWithPasswordAndPasskey('nameless@example.test', '');
+        $this->assertNull($member->getName(), 'control: no name');
+        $this->assertNotEmpty(BackupCodeIssuer::singleton()->issueIfMissing($member), 'control: recovery codes');
+
+        $this->assertFalse($this->passwordLogin('nameless@example.test'));
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'signed in with the passkey');
+    }
+
     public function testAPasskeyWithoutRecoveryCodesGetsThemInTheMfaStep()
     {
         # A member who added a passkey on 1.11 (no recovery codes): the passkey passes the MFA step, and
@@ -528,9 +546,9 @@ class PasskeyEndpointTest extends FunctionalTest
      *
      * @return array{0: Member, 1: SoftAuthenticator}
      */
-    private function memberWithPasswordAndPasskey(string $email): array
+    private function memberWithPasswordAndPasskey(string $email, string $firstName = 'Test'): array
     {
-        $member = Member::create(['Email' => $email, 'FirstName' => 'Test', 'Password' => 'Passkey-Member-Passw0rd']);
+        $member = Member::create(['Email' => $email, 'FirstName' => $firstName ?: null, 'Password' => 'Passkey-Member-Passw0rd']);
         $member->write();
         $authenticator = new SoftAuthenticator('localhost', rtrim(Director::absoluteBaseURL(), '/'));
         $session = new Session([]);
