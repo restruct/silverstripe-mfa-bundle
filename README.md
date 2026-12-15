@@ -256,6 +256,11 @@ SilverStripe\Admin\CMSProfileController:
   required_permission_codes: 'CMS_ACCESS'
 ```
 
+To show these members a plainer page (no empty menu, logo or help menu, the site name as title),
+add `restruct/silverstripe-login-branding` ^2.2 and set its
+`Restruct\SilverStripe\AdminBranding\CMSProfileBrandingExtension.tone_down: 'no_cms_access'`
+(section 11).
+
 The passkey offer after login links to the profile ("Manage your passkeys") where it is open. Who
 gets the MFA step is unchanged; MFA for every member is a setting of its own
 ([section 10](#10-mfa-for-every-member-optional-opt-in)), off in this release. Nothing to run: no
@@ -706,6 +711,16 @@ What a member without CMS access gets, and what they do not (tested on CMS 5 and
   field (`Member::updateCMSFields()`, for the member's own record).
 - **The interface language** the member picks applies to the CMS pages they see (the profile, the MFA
   screens in the CMS).
+
+**A plainer page for members without CMS access.** The profile opens in the CMS shell, with an empty
+menu, the CMS logo and the help menu. `restruct/silverstripe-login-branding` ^2.2 (not a dependency of
+this bundle) can tone it down: the menu list, logo and help menu hidden, and the site name as page
+title.
+
+```yaml
+Restruct\SilverStripe\AdminBranding\CMSProfileBrandingExtension:
+  tone_down: 'no_cms_access'   # members who can open no CMS section; 'all' for everyone; false (default) for nobody
+```
 
 **To close it again**, set upstream's value in your project's YAML; the passkey offer then shows no
 "Manage your passkeys" link:
