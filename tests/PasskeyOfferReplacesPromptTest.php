@@ -181,6 +181,40 @@ class PasskeyOfferReplacesPromptTest extends FunctionalTest
         $this->assertNull($this->session()->get(PasskeySecurityExtension::SESSION_REPLACED_PROMPT));
     }
 
+    /**
+     * A login that lands on the login page itself (no BackURL: the framework goes back to the referring
+     * page, Security/login) must still show the offer in place of the prompt, or the member is signed in
+     * without being asked at all. The MFA steps, the offer and logging out stay untouched.
+     */
+    public function testTheOfferAlsoFollowsALoginThatLandsOnTheLoginPage(): void
+    {
+        $visitor = $this->member('visitor');
+        $middleware = new PasskeyOfferMiddleware();
+        $next = fn () => \SilverStripe\Control\HTTPResponse::create('page');
+        $session = new Session([]);
+        $request = function (string $url) use ($session): HTTPRequest {
+            $request = new HTTPRequest('GET', $url);
+            $request->addHeader('Accept', 'text/html');
+            $request->setSession($session);
+            return $request;
+        };
+
+        foreach (['Security/login/default/mfa', 'Security/logout', 'Security/passkeyoffer'] as $url) {
+            $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
+            $session->set(PasskeySecurityExtension::SESSION_REPLACED_PROMPT, $visitor->ID);
+            $this->assertSame('page', $middleware->process($request($url), $next)->getBody(), $url);
+        }
+
+        $response = $middleware->process($request('Security/login'), $next);
+        $this->assertSame(302, $response->getStatusCode(), 'the login page, in place of the prompt');
+        $this->assertStringContainsString('passkeyoffer', (string) $response->getHeader('Location'));
+
+        # The offer of before 1.15 (no prompt replaced) keeps leaving the Security pages alone
+        $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
+        $session->clear(PasskeySecurityExtension::SESSION_REPLACED_PROMPT);
+        $this->assertSame('page', $middleware->process($request('Security/login'), $next)->getBody());
+    }
+
     // --- "Not now" is upstream's "Setup later"
 
     public function testNotNowLeavesWhatUpstreamsSetupLaterLeaves(): void
