@@ -72,8 +72,8 @@ class ProfileFormExtension extends Extension
     {
         $current = Security::getCurrentUser();
         $member = $this->getOwner();
-        return Controller::has_curr()
-            && Controller::curr() instanceof CMSProfileController
+        # Controller::curr() !== null, not has_curr(): removed in Silverstripe 6 (SSKB upgrade-ss5-to-ss6)
+        return Controller::curr() instanceof CMSProfileController
             && $current
             && $member->exists()
             && (int) $current->ID === (int) $member->ID;
