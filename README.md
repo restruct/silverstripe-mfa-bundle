@@ -773,11 +773,10 @@ SilverStripe\Admin\CMSProfileController:
 What a member without CMS access gets, and what they do not (tested on CMS 5 and 6, unit and browser):
 
 - **The profile only.** The CMS shell with an empty menu and their own record: first name, surname,
-  email, password (the current one is asked for), interface language, the failed-login counter
-  (upstream shows it while lockout is on; the member can change only their own, and a successful
-  login resets it), their MFA methods, passkeys and, with silverstripe/session-manager, their login
+  email, password (the current one is asked for), interface language, their MFA methods, passkeys and, with silverstripe/session-manager, their login
   sessions. No groups, permissions or lockout fields: Member adds the groups field only for
-  `EDIT_PERMISSIONS`.
+  `EDIT_PERMISSIONS`. Upstream also shows the failed-login counter while lockout is on (the member could
+  reset their own); since 1.14 the bundle leaves it out of the own profile (redacted fields, below).
 - **Every other admin URL stays closed** (403): every section and endpoint the host routes was checked,
   not a fixed list. Open to every signed-in member with or without the bundle, by upstream's design:
   sudo mode's password check (`admin/sudomode`), MFA's registration endpoints (`admin/mfa`, which the
