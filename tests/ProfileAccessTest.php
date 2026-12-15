@@ -93,7 +93,8 @@ class ProfileAccessTest extends FunctionalTest
         $response = $this->get('admin/myprofile');
         $this->assertSame(200, $response->getStatusCode());
         $this->assertStringContainsString('id="Form_EditForm"', (string) $response->getBody());
-        $this->assertStringContainsString('value="visitor@example.com"', (string) $response->getBody(), 'their own record');
+        # Without sudo mode the form is read-only: the email is shown as text, not as an input value
+        $this->assertStringContainsString('visitor@example.com', (string) $response->getBody(), 'their own record');
     }
 
     public function testAnonymousVisitorsStillCannotOpenTheProfile(): void
