@@ -67,6 +67,8 @@ class MfaBSeed extends DataObject
         'mfab-frontend-5@example.com',
         # The setup prompt by default (1.14): the authenticator app registered on the MFA screen
         'mfab-frontend-6@example.com',
+        # The own profile before and after sudo mode: MFA settings field and redacted fields (1.14)
+        'mfab-frontend-7@example.com',
     ];
 
     public function requireDefaultRecords()

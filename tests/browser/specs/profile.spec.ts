@@ -197,3 +197,29 @@ test('by default a member without CMS access sets up the authenticator app on th
     await expect(v.page.getByText("You're logged in as Frontend.")).toBeVisible();
     await v.done();
 });
+
+test('own profile: no MFA settings field before sudo mode, shown after it; the failed-login counter redacted', async ({ browser, baseURL }) => {
+    // mic, 2026-12-15: read-only before sudo mode, upstream's MFA field showed only its raw value (the member ID).
+    // On "localhost", where the passkey list is shown (WebAuthn needs a host name)
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await passwordLogin(v.page, 'mfab-frontend-7@example.com');
+    await setupLater(v.page);
+    await v.page.goto('/admin/myprofile');
+    await expect(v.page.locator('#Form_EditForm_Email')).toContainText('mfab-frontend-7@example.com');
+    await expect(v.page.locator('.sudo-mode-password-field')).toBeVisible();
+    await expect(v.page.locator('#Form_EditForm_MFASettings_Holder')).toHaveCount(0);
+    // The passkey list is there, read-only, with its note
+    await expect(v.page.locator('.passkey-list')).toContainText('Verify your password to add or change passkeys.');
+    // ProfileFormExtension.redact_profile_fields' default
+    await expect(v.page.locator('#Form_EditForm_FailedLoginCount_Holder')).toHaveCount(0);
+
+    await v.page.locator('.sudo-mode-password-field__notice-button').click();
+    await v.page.locator('input#SudoModePassword').fill(PASSWORD);
+    await v.page.locator('.sudo-mode-password-field__verify-button').click();
+    await expect(v.page.locator('.sudo-mode-password-field')).toHaveCount(0);
+    // After the password check the form is editable and the MFA field is the real one
+    await expect(v.page.locator('#Form_EditForm_MFASettings_Holder')).toBeVisible();
+    await expect(v.page.locator('#Form_EditForm_MFASettings_Holder .registered-mfa-method-list-field, #Form_EditForm_MFASettings_Holder [class*="registered-method"]').first()).toBeVisible();
+    await expect(v.page.locator('#Form_EditForm_FailedLoginCount_Holder')).toHaveCount(0);
+    await v.done();
+});
