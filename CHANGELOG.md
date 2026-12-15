@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.13.0 (2026-12-15)
+
+### Changed
+
+- **Behaviour change: every signed-in member can open their own CMS profile (`admin/myprofile`)**, also
+  without CMS access, to manage their passkeys, MFA methods and recovery codes there. The bundle sets
+  `SilverStripe\Admin\CMSProfileController.required_permission_codes: false` (upstream: `'CMS_ACCESS'`).
+  Only the member's own record; every other admin URL stays closed; saving needs sudo mode; who gets
+  the MFA step is unchanged. To close it again, set `'CMS_ACCESS'` in the project's YAML. README
+  section 11 and "Upgrading to 1.13".
+- The passkey offer's text (en, nl): why a passkey is safer (the check stays on the device, a fake
+  login page cannot steal it), and what the password login does afterwards, in two variants: a member
+  without a second factor yet is told it will also ask for the passkey and that recovery codes come
+  with it; a member who has one is told it works as before. de, fr and es show the English text until
+  translated.
+
+### Added
+
+- "Manage your passkeys" on the passkey offer after login, linking to the member's profile (only
+  where the profile is open to them).
+- README section 10, MFA for every member: what `EnforcementManager.requires_admin_access: false`
+  does with the bundle installed (setup prompt for every member, skip rules, recovery codes), and the
+  risk while it is off: members without CMS access and without a method sign in with the password
+  alone. Off by default in this release.
+- Tests: the profile's access boundaries (every admin URL of the host, the form's fields, saves), the
+  MFA opt-in, and browser specs for both on CMS 5 and 6.
+
 ## 1.12.0 (2026-12-14)
 
 ### Changed

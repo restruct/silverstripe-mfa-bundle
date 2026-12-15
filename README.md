@@ -51,6 +51,11 @@ a 500, and every wrong password counts twice towards the account lockout.
 - **A second factor for every member who set one up**, also without CMS access: a password login of
   a member with a registered method always asks for it, and the first passkey comes with recovery
   codes ([section 9](#9-mfa-for-members-without-cms-access)).
+- **Every member's own CMS profile** (`admin/myprofile`), also without CMS access: their details,
+  passkeys, MFA methods and recovery codes, and nothing else of the CMS
+  ([section 11](#11-your-own-profile-for-every-member)).
+- **MFA for every member, as one setting** (off by default): the setup prompt at login for members
+  without CMS access too ([section 10](#10-mfa-for-every-member-optional-opt-in)).
 
 ### Members register an authenticator app or a passkey
 
@@ -236,6 +241,25 @@ composer require restruct/silverstripe-mfa-bundle
 
 Then add `SS_MFA_SECRET_KEY` to `.env` ([section 1](#1-set-encryption-key-required)) and run
 `dev/build`. That's it. MFA is enforced with a 6-month grace period out of the box.
+
+### Upgrading to 1.13: every member can open their own CMS profile
+
+**Behaviour change.** From 1.13 a signed-in member without CMS access can open `admin/myprofile`: the
+CMS shell with an empty menu and their own profile, where they change their name, email, password
+and language, and manage their passkeys, MFA methods and recovery codes
+([section 11](#11-your-own-profile-for-every-member)). No other admin section opens for them. Check
+the email point in section 11 if your site trusts a member's email address. To keep the profile
+closed, set upstream's value back in your project's YAML:
+
+```yaml
+SilverStripe\Admin\CMSProfileController:
+  required_permission_codes: 'CMS_ACCESS'
+```
+
+The passkey offer after login links to the profile ("Manage your passkeys") where it is open. Who
+gets the MFA step is unchanged; MFA for every member is a setting of its own
+([section 10](#10-mfa-for-every-member-optional-opt-in)), off in this release. Nothing to run: no
+schema change.
 
 ### Upgrading to 1.12: front-end members with a passkey get the MFA step
 
@@ -532,7 +556,11 @@ repeats that hint.
 - **Offered once after a password login** to a member without a passkey that can sign in on its own,
   on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
-  sign them in yet.
+  sign them in yet. Its text says what the password login does afterwards: for a member without a
+  second factor yet, that it will also ask for the passkey and that recovery codes come with it; for a
+  member who has one (an authenticator app, a security key), that it works as before. Recovery codes
+  alone do not count as a second factor here. "Manage your passkeys" on the offer opens the member's
+  profile, where it is open to them ([section 11](#11-your-own-profile-for-every-member)).
 - **What still applies to a passkey login:** a locked-out member stays locked out, the BackURL is only
   followed on this site, an expired password still has to be changed, and a member whose MFA
   registration is incomplete is sent to the password login. Every failure gets the same message, so
@@ -592,13 +620,100 @@ signs in with the password alone.
   "Registered MFA Methods" (or sends upstream's account reset email); the member then signs in with
   the password alone again. Deleting only the passkey leaves the recovery codes as their one method,
   and the MFA step then asks them to set up a new method after the code.
-- **Managing methods outside the CMS is not possible yet.** Members without CMS access cannot see or
-  change their methods or recovery codes (for example "Reset codes" after using several): upstream's
-  method list lives in the CMS profile only (upstream's `docs/en/09_broadening-the-scope-of-mfa.md`
-  says the same). Until a front-end page exists, an administrator handles it as above.
+- **Members manage their methods in their own profile** (`admin/myprofile`), which the bundle opens to
+  every member since 1.13 ([section 11](#11-your-own-profile-for-every-member)): passkeys, the
+  authenticator app, "Reset codes" for the recovery codes. Upstream's method list lives in the CMS
+  profile only (upstream's `docs/en/09_broadening-the-scope-of-mfa.md`); where a site closes the
+  profile again, an administrator handles it as above.
 
 `requires_admin_access` keeps its meaning for members without a method. Setting it to `false` brings
-every member into upstream's rules, including the setup prompt and the grace period.
+every member into upstream's rules, including the setup prompt and the grace period
+([section 10](#10-mfa-for-every-member-optional-opt-in)).
+
+### 10. MFA for every member (optional, opt-in)
+
+By default MFA asks members without CMS access for nothing until they add a method themselves
+([section 9](#9-mfa-for-members-without-cms-access)). **While it is not switched on, a member without CMS
+access and without a method signs in with email and password alone**, whatever "MFA Required" and the
+grace period say: those apply to CMS users only. On a site where front-end accounts matter (orders,
+personal data, member-only content), that is a password as the only lock.
+
+Switch it on with upstream's own setting; the bundle adds no flag of its own:
+
+```yaml
+# app/_config/mfa.yml
+SilverStripe\MFA\Service\EnforcementManager:
+  requires_admin_access: false
+```
+
+The bundle default stays as above in 1.13; a later release is planned to switch it on by default.
+What changes when it is on:
+
+- **The setup prompt for every member at login.** After the password, a member without a method gets
+  upstream's MFA screen: register an authenticator app or a passkey, then save the recovery codes it
+  shows (upstream requires them with the first method). Members with a method get the MFA step as
+  before (section 9).
+- **The skip rules are upstream's, and "MFA Required" now covers every member**
+  ([section 4](#4-mfa-requirement-enabled-by-default)). During the grace period (the bundle's default:
+  180 days from the first `dev/build`) "Setup later" signs them in, and they are asked again at every
+  login. After the grace period, or with MFA required and no grace period, they cannot sign in until
+  they have set up a method. With "MFA Required" off (only possible with `show_mfa_settings: true`),
+  "Setup later" is asked once: a member who skipped is not asked again.
+- **Recovery codes** come with the first method, from the MFA screen as from the passkey offer. A
+  member who loses every method needs an administrator (section 9).
+- **A passkey alone signs in only after a complete setup** (a method and the recovery codes), as for
+  CMS users; until then the member signs in with email and password, which walks them through it.
+- **Members manage their methods in their own profile** ([section 11](#11-your-own-profile-for-every-member)).
+
+Plan the switch for a site with many front-end members: each of them meets the MFA screen at their
+next login, and after the grace period cannot sign in without a method.
+
+### 11. Your own profile for every member
+
+Since 1.13 the bundle opens the member's own CMS profile, `admin/myprofile`, to every signed-in member.
+Upstream requires `CMS_ACCESS` (access to at least one CMS section), so a member without CMS access had
+no page to manage their passkeys, MFA methods or recovery codes. The bundle sets:
+
+```yaml
+SilverStripe\Admin\CMSProfileController:
+  required_permission_codes: false
+```
+
+What a member without CMS access gets, and what they do not (tested on CMS 5 and 6, unit and browser):
+
+- **The profile only.** The CMS shell with an empty menu and their own record: first name, surname,
+  email, password (the current one is asked for), interface language, the failed-login counter
+  (upstream shows it while lockout is on; the member can change only their own, and a successful
+  login resets it), their MFA methods, passkeys and, with silverstripe/session-manager, their login
+  sessions. No groups, permissions or lockout fields: Member adds the groups field only for
+  `EDIT_PERMISSIONS`.
+- **Every other admin URL stays closed** (403): every section and endpoint the host routes was checked,
+  not a fixed list. Open to every signed-in member with or without the bundle, by upstream's design:
+  sudo mode's password check (`admin/sudomode`), MFA's registration endpoints (`admin/mfa`, which the
+  profile's MFA field uses), on CMS 6 the read-only file picker (`admin/assets-open`, every file
+  checked with `canView()`), and on CMS 5 `admin/graphql`, which refuses every query ("Not
+  authorised").
+- **Saving needs sudo mode** (the password again), and only their own record: a posted group, another
+  member's ID, a new record or another member's email are refused.
+- **It does not bring anyone into MFA.** Upstream's "has CMS access" test walks the CMS menu, which the
+  profile is not in; who gets the MFA step is decided by sections 9 and 10 alone.
+- **The page sends the CMS client config**, as for any CMS user: the URLs of every admin section and
+  endpoint (not their content). On a site where the list of installed CMS modules is sensitive, close
+  the profile.
+- **Email can be changed without confirmation**, as for CMS users: after the password check the member
+  sets any address no other member has. Where your site treats a member's email as verified (granting
+  access by email domain, matching invoices, single sign-on by email), close the profile or remove the
+  field (`Member::updateCMSFields()`, for the member's own record).
+- **The interface language** the member picks applies to the CMS pages they see (the profile, the MFA
+  screens in the CMS).
+
+**To close it again**, set upstream's value in your project's YAML; the passkey offer then shows no
+"Manage your passkeys" link:
+
+```yaml
+SilverStripe\Admin\CMSProfileController:
+  required_permission_codes: 'CMS_ACCESS'
+```
 
 ## Configuration Reference
 
@@ -658,7 +773,15 @@ Override these if you use a custom URL segment or external help pages.
 | Setting | Class | Default | Description |
 |---------|-------|---------|-------------|
 | `required_mfa_methods` | `EnforcementManager` | 1 | Minimum methods required |
-| `requires_admin_access` | `EnforcementManager` | true | Upstream: only members with CMS access are asked to set up MFA. Since 1.12 a member who has a method is asked for it regardless ([section 9](#9-mfa-for-members-without-cms-access)) |
+| `requires_admin_access` | `EnforcementManager` | true | Upstream: only members with CMS access are asked to set up MFA. Since 1.12 a member who has a method is asked for it regardless ([section 9](#9-mfa-for-members-without-cms-access)). `false`: MFA for every member ([section 10](#10-mfa-for-every-member-optional-opt-in)) |
+
+### Profile access (set by this bundle)
+
+| Setting | Class | Default | Description |
+|---------|-------|---------|-------------|
+| `required_permission_codes` | `SilverStripe\Admin\CMSProfileController` | `false`* | `admin/myprofile` for every signed-in member ([section 11](#11-your-own-profile-for-every-member)); `'CMS_ACCESS'` closes it again |
+
+*Upstream's default is `'CMS_ACCESS'`.
 
 ## Troubleshooting
 
