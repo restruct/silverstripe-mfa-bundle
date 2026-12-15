@@ -1,6 +1,6 @@
 # Silverstripe MFA bundle
 
-Multi-factor authentication for the Silverstripe CMS in one install: every CMS user sets up an
+Multi-factor authentication for Silverstripe in one install: every member, CMS user or not, sets up an
 authenticator app (TOTP) or a passkey (WebAuthn: Touch ID, Windows Hello, a password manager or a
 security key), with a grace period to do it in. A passkey also signs a member in on its own. Administrators can reset one member's MFA, and your users get help pages
 in their own language. For Silverstripe 5 and 6.
@@ -24,8 +24,9 @@ a 500, and every wrong password counts twice towards the account lockout.
 
 ## One install: MFA required, two methods, tools for administrators
 
-- **MFA required for every CMS user** from the first `dev/build`, with a 6-month grace period in
-  which they can choose "Setup later" ([section 4](#4-mfa-requirement-enabled-by-default)).
+- **MFA required for every member** from the first `dev/build`, CMS access or not (since 1.14), with
+  a 6-month grace period in which they can choose "Setup later"
+  ([section 4](#4-mfa-requirement-enabled-by-default), [section 10](#10-mfa-for-every-member-on-by-default)).
 - **Two methods to choose from**: an authenticator app (TOTP: Google Authenticator, 1Password,
   Authy and the like) and a security key or the device's own biometrics (WebAuthn: USB/NFC keys,
   Touch ID, Face ID, Windows Hello, passkeys), plus upstream's recovery codes. It bundles
@@ -54,8 +55,9 @@ a 500, and every wrong password counts twice towards the account lockout.
 - **Every member's own CMS profile** (`admin/myprofile`), also without CMS access: their details,
   passkeys, MFA methods and recovery codes, and nothing else of the CMS
   ([section 11](#11-your-own-profile-for-every-member)).
-- **MFA for every member, as one setting** (off by default): the setup prompt at login for members
-  without CMS access too ([section 10](#10-mfa-for-every-member-optional-opt-in)).
+- **MFA for every member, as one setting** (on by default since 1.14): the setup prompt at login for
+  members without CMS access too, and one line of YAML to limit it to CMS users again
+  ([section 10](#10-mfa-for-every-member-on-by-default)).
 
 ### Members register an authenticator app or a passkey
 
@@ -242,6 +244,41 @@ composer require restruct/silverstripe-mfa-bundle
 Then add `SS_MFA_SECRET_KEY` to `.env` ([section 1](#1-set-encryption-key-required)) and run
 `dev/build`. That's it. MFA is enforced with a 6-month grace period out of the box.
 
+### Upgrading to 1.14: MFA for every member
+
+**Behaviour change.** From 1.14 the bundle sets `EnforcementManager.requires_admin_access: false`
+(upstream: `true`; opt-in in 1.13): **every member without a method gets upstream's MFA setup prompt
+after the password at their next login**, CMS access or not, under the same "MFA Required" and grace
+period as CMS users ([section 10](#10-mfa-for-every-member-on-by-default)). Before you deploy:
+
+- **Check the grace period** (Settings > Access with `show_mfa_settings: true`, otherwise
+  `SiteConfig.MFAGracePeriodExpires` in the database). It dates from the `dev/build` that first
+  installed the bundle; once it is over, a member without a method cannot sign in until they have set
+  one up. On a site that installed the bundle more than 180 days ago that is every front-end member, at
+  once. Move the date on (Settings > Access, or the database) if your members need time.
+- **Check that the members can set up a method.** The authenticator app needs `SS_MFA_SECRET_KEY`
+  ([section 1](#1-set-encryption-key-required)); the passkey (WebAuthn) method needs HTTPS. Without
+  either, a member past the grace period has nothing to register and cannot sign in.
+- **Check your front-end login flows.** A login through the framework's login form (`Security/login`,
+  login-forms, a themed copy) continues to upstream's MFA screen, `Security/login/default/mfa`, and
+  signs in only after it. A JavaScript login that posts the form and expects a signed-in session now
+  gets that screen instead; send the member to it. Logins that bypass the framework's login handler
+  (single sign-on, API tokens, your own `IdentityStore::logIn()`) get no MFA at all, as before.
+- **The passkey offer after login** goes only to members whose MFA setup is complete; the others meet
+  the setup prompt, which offers the passkey too ([section 8](#8-sign-in-with-a-passkey-on-by-default)).
+- **A passkey without recovery codes** (added on 1.11) no longer signs a member without CMS access in on
+  its own: their next password login asks for the passkey and shows the recovery codes, as for CMS users.
+
+To keep MFA for CMS users only, as up to 1.13, set upstream's value in your project's YAML:
+
+```yaml
+SilverStripe\MFA\Service\EnforcementManager:
+  requires_admin_access: true
+```
+
+Members who registered a method keep getting the MFA step either way (section 9). Nothing to run: no
+schema change.
+
 ### Upgrading to 1.13: every member can open their own CMS profile
 
 **Behaviour change.** From 1.13 a signed-in member without CMS access can open `admin/myprofile`: the
@@ -263,7 +300,7 @@ add `restruct/silverstripe-login-branding` ^2.2 and set its
 
 The passkey offer after login links to the profile ("Manage your passkeys") where it is open. Who
 gets the MFA step is unchanged; MFA for every member is a setting of its own
-([section 10](#10-mfa-for-every-member-optional-opt-in)), off in this release. Nothing to run: no
+([section 10](#10-mfa-for-every-member-on-by-default)), off in this release (on since 1.14). Nothing to run: no
 schema change.
 
 ### Upgrading to 1.12: front-end members with a passkey get the MFA step
@@ -543,8 +580,9 @@ repeats that hint.
   first sign-in that does verify them.
 - **Several passkeys per member, with names.** The member's CMS profile lists their passkeys: name
   (from the provider where known, such as "iCloud Keychain" or "1Password", and renamable), when it
-  was added and last used. Members add, rename and remove them there, in sudo mode (or within
-  `fresh_login_minutes` of a password login). Every passkey added or removed sends the member
+  was added and last used. Members add, rename and remove them there, in sudo mode: the profile form
+  is read-only until the member has confirmed their password. (`fresh_login_minutes` after a password
+  login covers adding a passkey on the offer only, not the profile.) Every passkey added or removed sends the member
   upstream's "method added/removed" email. While MFA is required, the last passkey of a member who
   has no other method cannot be removed (upstream's rule for the last method); the member is told so.
 - **MFA "Reset" replaces all passkeys.** "Reset" on the Passkey method in the MFA screen (the
@@ -561,8 +599,10 @@ repeats that hint.
 - **Offered once after a password login** to a member without a passkey that can sign in on its own,
   on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
-  sign them in yet. Its text says what the password login does afterwards: for a member without a
-  second factor yet, that it will also ask for the passkey and that recovery codes come with it; for a
+  sign them in yet. Since 1.14 MFA applies to every member ([section 10](#10-mfa-for-every-member-on-by-default)), so a member without
+  any method gets upstream's setup prompt instead, where the passkey is one of the choices; the offer
+  follows once their setup is complete. Its text says what the password login does afterwards: for a member without a
+  second factor yet (only where a site limits MFA to CMS users again), that it will also ask for the passkey and that recovery codes come with it; for a
   member who has one (an authenticator app, a security key), that it works as before. Recovery codes
   alone do not count as a second factor here. "Manage your passkeys" on the offer opens the member's
   profile, where it is open to them ([section 11](#11-your-own-profile-for-every-member)).
@@ -612,9 +652,11 @@ not, and they confirm with any of their methods: a passkey, an authenticator app
 A front-end member who set up a passkey (offered to them after login since 1.11) therefore no longer
 signs in with the password alone.
 
-- **Members without a method are not affected.** They get no setup prompt and no MFA step, so nothing
-  changes on a front-end site until a member opts in by adding a passkey. CMS members get upstream's
-  rules as before (MFA required with the grace period, [section 4](#4-mfa-requirement-enabled-by-default)).
+- **Members without a method get the setup prompt since 1.14**, through the bundle's default
+  `requires_admin_access: false` ([section 10](#10-mfa-for-every-member-on-by-default)). Where a site sets it back to `true`, they get no
+  setup prompt and no MFA step, and nothing changes on a front-end site until a member opts in by adding
+  a passkey. CMS members get upstream's rules either way (MFA required with the grace period,
+  [section 4](#4-mfa-requirement-enabled-by-default)).
 - **Email is not a second factor here**, by design: there is no "send me a code" method.
 - **A trusted browser still skips the step** when [section 7](#7-remember-a-device-for-30-days-optional-opt-in)
   is enabled. A passkey login is unchanged: the passkey is both factors.
@@ -631,28 +673,27 @@ signs in with the password alone.
   profile only (upstream's `docs/en/09_broadening-the-scope-of-mfa.md`); where a site closes the
   profile again, an administrator handles it as above.
 
-`requires_admin_access` keeps its meaning for members without a method. Setting it to `false` brings
-every member into upstream's rules, including the setup prompt and the grace period
-([section 10](#10-mfa-for-every-member-optional-opt-in)).
+`requires_admin_access` keeps its meaning for members without a method. At `false`, the bundle's
+default since 1.14, every member is in upstream's rules, including the setup prompt and the grace
+period ([section 10](#10-mfa-for-every-member-on-by-default)).
 
-### 10. MFA for every member (optional, opt-in)
+### 10. MFA for every member (on by default)
 
-By default MFA asks members without CMS access for nothing until they add a method themselves
-([section 9](#9-mfa-for-members-without-cms-access)). **While it is not switched on, a member without CMS
-access and without a method signs in with email and password alone**, whatever "MFA Required" and the
-grace period say: those apply to CMS users only. On a site where front-end accounts matter (orders,
-personal data, member-only content), that is a password as the only lock.
-
-Switch it on with upstream's own setting; the bundle adds no flag of its own:
+Since 1.14 MFA applies to **every member**, CMS access or not: the bundle sets upstream's own setting
+(opt-in in 1.13, upstream's default is `true`):
 
 ```yaml
-# app/_config/mfa.yml
 SilverStripe\MFA\Service\EnforcementManager:
   requires_admin_access: false
 ```
 
-The bundle default stays as above in 1.13; a later release is planned to switch it on by default.
-What changes when it is on:
+To limit it to CMS users again, set `requires_admin_access: true` in your project's YAML. **A member
+without CMS access and without a method then signs in with email and password alone**, whatever "MFA
+Required" and the grace period say: those apply to CMS users only. On a site where front-end accounts
+matter (orders, personal data, member-only content), that is a password as the only lock. Members who
+registered a method keep getting the MFA step ([section 9](#9-mfa-for-members-without-cms-access)).
+
+What it does with the bundle's default:
 
 - **The setup prompt for every member at login.** After the password, a member without a method gets
   upstream's MFA screen: register an authenticator app or a passkey, then save the recovery codes it
@@ -670,8 +711,29 @@ What changes when it is on:
   CMS users; until then the member signs in with email and password, which walks them through it.
 - **Members manage their methods in their own profile** ([section 11](#11-your-own-profile-for-every-member)).
 
-Plan the switch for a site with many front-end members: each of them meets the MFA screen at their
-next login, and after the grace period cannot sign in without a method.
+- **Front-end logins get the same MFA screen.** A login through the framework's login form
+  (`Security/login`, with login-forms or the site's theme) continues to upstream's MFA screen at
+  `Security/login/default/mfa`, rendered in the same Security page, and signs the member in after it.
+  The passkey method there needs HTTPS (upstream's `Method::isAvailable()` is `Director::is_https()`);
+  on plain HTTP the authenticator app is the only method offered. A front end that posts the login form
+  with JavaScript and expects a signed-in session must follow the redirect to that screen. Logins that
+  bypass the framework's login handler (single sign-on, API tokens, a custom `IdentityStore::logIn()`)
+  get no MFA at all.
+
+**What can lock a member out**, and what to do about it:
+
+- **The grace period is over.** It dates from the first `dev/build` with the bundle, so on an older
+  site it may already be over when the default arrives: members without a method must then set one up
+  before they can sign in. Move `MFAGracePeriodExpires` on if they need time.
+- **No method they can register.** The authenticator app needs `SS_MFA_SECRET_KEY`, the passkey needs
+  HTTPS. Without both, a member past the grace period is stuck at the MFA screen.
+- **A member who lost every method** needs an administrator (section 9). Recovery codes come with the
+  first method, so this is the member who lost those too.
+- **The default admin** (`SS_DEFAULT_ADMIN_USERNAME`) is a CMS user and already had these rules.
+
+Plan the upgrade for a site with many front-end members: each of them meets the MFA screen at their
+next login, and after the grace period cannot sign in without a method. "Upgrading to 1.14" has the
+checklist.
 
 ### 11. Your own profile for every member
 
@@ -788,7 +850,9 @@ Override these if you use a custom URL segment or external help pages.
 | Setting | Class | Default | Description |
 |---------|-------|---------|-------------|
 | `required_mfa_methods` | `EnforcementManager` | 1 | Minimum methods required |
-| `requires_admin_access` | `EnforcementManager` | true | Upstream: only members with CMS access are asked to set up MFA. Since 1.12 a member who has a method is asked for it regardless ([section 9](#9-mfa-for-members-without-cms-access)). `false`: MFA for every member ([section 10](#10-mfa-for-every-member-optional-opt-in)) |
+| `requires_admin_access` | `EnforcementManager` | false* | `false`: MFA for every member ([section 10](#10-mfa-for-every-member-on-by-default)). `true` (upstream's default): only members with CMS access are asked to set up MFA; since 1.12 a member who has a method is asked for it regardless ([section 9](#9-mfa-for-members-without-cms-access)) |
+
+*Set by this bundle since 1.14; upstream's default is `true`.
 
 ### Profile access (set by this bundle)
 
