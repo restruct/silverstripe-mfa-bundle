@@ -12,6 +12,14 @@ After:
 # Require at least one MFA method to be registered
 SilverStripe\MFA\Service\EnforcementManager:
   required_mfa_methods: 1
+  # MFA for every member, not only for members with CMS access (upstream's default: true). Since 1.14
+  # every member without a method gets upstream's setup prompt at login, under "MFA Required" and the
+  # grace period (Settings > Access); members with a method get the MFA step, as since 1.12. Front-end
+  # login forms show the same MFA screen. README section 10 and "Upgrading to 1.14".
+  # To ask only members with CMS access to set it up again, set upstream's value in the project's YAML:
+  #   SilverStripe\MFA\Service\EnforcementManager:
+  #     requires_admin_access: true
+  requires_admin_access: false
 
 # Register TOTP config extension for customizable issuer, period, etc.
 # SS default: https://userhelp.silverstripe.org/en/5/optional_features/multi-factor_authentication/user_manual/using_authenticator_apps/
