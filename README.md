@@ -591,7 +591,12 @@ repeats that hint.
   (from the provider where known, such as "iCloud Keychain" or "1Password", and renamable), when it
   was added and last used. Members add, rename and remove them there, in sudo mode: the profile form
   is read-only until the member has confirmed their password. (`fresh_login_minutes` after a password
-  login covers adding a passkey on the offer only, not the profile.) Every passkey added or removed sends the member
+  login covers adding a passkey on the offer only, not the profile. The window belongs to the password
+  login: reloading the offer does not start a new one, so an unattended signed-in browser cannot add
+  a passkey without the password. Once it ends, the offer shows "This page has expired", with the way
+  on: the profile after confirming the password, or signing in again where the profile is closed.
+  It shows before a click when the tab becomes visible or regains focus, and after a click the server
+  answers `{"code": "expired"}`; it looks like login-branding's expired login page notice.) Every passkey added or removed sends the member
   upstream's "method added/removed" email. While MFA is required, the last passkey of a member who
   has no other method cannot be removed (upstream's rule for the last method); the member is told so.
 - **MFA "Reset" replaces all passkeys.** "Reset" on the Passkey method in the MFA screen (the
@@ -610,11 +615,14 @@ repeats that hint.
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
   sign them in yet. Since 1.14 MFA applies to every member ([section 10](#10-mfa-for-every-member-on-by-default)), so a member without
   any method gets upstream's setup prompt instead, where the passkey is one of the choices; the offer
-  follows once their setup is complete. Its text says what the password login does afterwards: for a member without a
-  second factor yet (only where a site limits MFA to CMS users again), that it will also ask for the passkey and that recovery codes come with it; for a
-  member who has one (an authenticator app, a security key), that it works as before. Recovery codes
-  alone do not count as a second factor here. "Manage your passkeys" on the offer opens the member's
-  profile, where it is open to them ([section 11](#11-your-own-profile-for-every-member)).
+  follows once their setup is complete. Since 1.14.1 it opens with the "Set up a passkey" button (no
+  heading above it), then a help line, a line on what the password login does afterwards, "Not now",
+  "How it works" in two lines, and "Manage your settings". The line on the password login: for a member
+  without a second factor yet (only where a site limits MFA to CMS users again), that it will also need
+  the passkey and that recovery codes come with it; for a member who has one (an authenticator app, a
+  security key), that their usual second step still works. Recovery codes alone do not count as a
+  second factor here. "Manage your settings" opens the member's profile, where it is open to them
+  ([section 11](#11-your-own-profile-for-every-member)).
 - **What still applies to a passkey login:** a locked-out member stays locked out, the BackURL is only
   followed on this site, an expired password still has to be changed, and a member whose MFA
   registration is incomplete is sent to the password login. Every failure gets the same message, so
@@ -777,8 +785,12 @@ What a member without CMS access gets, and what they do not (tested on CMS 5 and
   sessions. No groups, permissions or lockout fields: Member adds the groups field only for
   `EDIT_PERMISSIONS`. Upstream also shows the failed-login counter while lockout is on (the member could
   reset their own); since 1.14 the bundle leaves it out of the own profile (redacted fields, below).
-- **Every other admin URL stays closed** (403): every section and endpoint the host routes was checked,
-  not a fixed list. Open to every signed-in member with or without the bundle, by upstream's design:
+- **Every other admin URL stays closed**: every section and endpoint the host routes was checked,
+  not a fixed list. Since 1.14.1 a page load of a section (a bookmark, an old link, the log-out link's
+  `BackURL=admin` after signing in again) goes to the signed-in login screen ("You're logged in as
+  ...", with "Manage your settings") instead of upstream's 403 page; requests of the CMS client
+  (XHR/PJAX) and `fetch()` calls for JSON keep the 403. Members with any CMS section get upstream's
+  behaviour (a section they can open, or 403), and anonymous visitors the login form. Open to every signed-in member with or without the bundle, by upstream's design:
   sudo mode's password check (`admin/sudomode`), MFA's registration endpoints (`admin/mfa`, which the
   profile's MFA field uses), on CMS 6 the read-only file picker (`admin/assets-open`, every file
   checked with `canView()`), and on CMS 5 `admin/graphql`, which refuses every query ("Not
@@ -823,8 +835,16 @@ Restruct\SilverStripe\AdminBranding\CMSProfileBrandingExtension:
   tone_down: 'no_cms_access'   # members who can open no CMS section; 'all' for everyone; false (default) for nobody
 ```
 
-**To close it again**, set upstream's value in your project's YAML; the passkey offer then shows no
-"Manage your passkeys" link:
+**Logging out from the profile.** The CMS log-out link keeps upstream's `BackURL=admin`: signed out, the
+login form follows, and signing in again lands on the signed-in login screen with "Manage your
+settings" back to the profile (since 1.14.1; it was the 403 page before).
+
+**"Manage your settings"** links to the profile from the passkey offer and, since 1.14.1, from the
+signed-in login screen (`Security/login`: "You're logged in as ...").
+
+**To close it again**, set upstream's value in your project's YAML; the passkey offer and the signed-in
+login screen then show no "Manage your settings" link (admin URLs still go to the signed-in login
+screen):
 
 ```yaml
 SilverStripe\Admin\CMSProfileController:

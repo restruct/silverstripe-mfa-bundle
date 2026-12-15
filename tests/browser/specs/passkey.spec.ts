@@ -70,7 +70,8 @@ test('offer after login, set up a passkey, then sign in with it alone', async ({
     // No passkey yet: the first page after the password login is the offer
     await passwordLogin(v.page, 'mfab-passkey-1@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
-    await expect(v.page.getByRole('heading', { name: 'Sign in faster with a passkey' })).toBeVisible();
+    // No heading above the button (the approved layout v4, mic 2026-12-15); the button opens the offer
+    await expect(v.page.getByRole('heading', { name: 'Sign in faster with a passkey' })).toHaveCount(0);
 
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
     // The first passkey comes with recovery codes (mic, 2026-12-14); saved, on to where the login was going
@@ -541,5 +542,114 @@ test('Signal API absent (Firefox, older browsers): adding, removing and a failed
     await expect(v.page.locator('[data-passkey-message]')).toHaveText(
         'That passkey could not be used to sign in. Try again, or use your email and password.'
     );
+    await v.done();
+});
+
+/** Move the server's clock ahead (fixtures/MfaBVariantMiddleware.php: mfab-browser-clock) */
+async function serverClockAhead(page: Page, url: string, seconds: number): Promise<void> {
+    await page.context().addCookies([{ name: 'mfab-browser-clock', value: String(seconds), url }]);
+}
+
+test('the offer in the approved layout (v4): button first, no heading, "Not now", "How it works", "Manage your settings"', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
+    await passwordLogin(v.page, 'mfab-passkey-9@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+
+    const form = v.page.locator('main.login-form');
+    // Top to bottom, as the approved copy file lists them (variant A: no second factor yet)
+    const parts = [
+        form.getByRole('button', { name: 'Set up a passkey' }),
+        form.getByText("Next time, sign in with your fingerprint, face or device PIN. It's faster and safer than a password and a code."),
+        form.getByText("You can still use your password, but you'll also need your passkey. You'll get recovery codes in case you lose your device."),
+        form.getByRole('button', { name: 'Not now' }),
+        form.getByRole('heading', { name: 'How it works' }),
+        form.getByText('Your device checks your fingerprint, face or PIN. This site never receives or stores any of them.'),
+        form.getByText("Your device saves the passkey for this site. A fake sign-in page can't use it."),
+        form.getByRole('link', { name: 'Manage your settings' }),
+    ];
+    let top = -1;
+    for (const part of parts) {
+        await expect(part).toBeVisible();
+        const box = (await part.boundingBox())!;
+        expect(box.y, 'below the previous part').toBeGreaterThan(top);
+        top = box.y;
+    }
+    // Nothing above the button: no heading on the page (the page header is hidden on the offer)
+    await expect(v.page.getByRole('heading', { name: 'Sign in faster with a passkey' })).toHaveCount(0);
+    await expect(v.page.locator('[data-passkey-message]')).toBeHidden();
+    // "Not now" is full width, as the setup button
+    const setup = (await parts[0].boundingBox())!;
+    const later = (await parts[3].boundingBox())!;
+    expect(Math.abs(later.width - setup.width)).toBeLessThanOrEqual(1);
+    // ... and still does its job
+    await parts[3].click();
+    await expect(v.page).not.toHaveURL(/passkeyoffer/);
+    await v.done();
+});
+
+test('the offer after its fresh-login window: "Set up a passkey" says the page expired, also after a reload', async ({ browser, baseURL }) => {
+    // The refused requests log their own 403
+    const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 403/]);
+    await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
+    await passwordLogin(v.page, 'mfab-passkey-10@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+
+    // 15 minutes later on the server (fresh_login_minutes: 10), the page still open: the click asks the
+    // server, which answers "expired"
+    await serverClockAhead(v.page, onLocalhost(baseURL), 15 * 60);
+    const options = v.page.waitForResponse((r) => /passkeyregisteroptions/.test(r.url()));
+    await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
+    const answer = await options;
+    expect(answer.status()).toBe(403);
+    expect(await answer.json()).toMatchObject({ code: 'expired' });
+    const notice = v.page.locator('.passkey-offer__expired');
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveAttribute('role', 'alert');
+    await expect(notice).toContainText('This page has expired.');
+    await expect(notice.getByRole('link', { name: 'Go to your profile' })).toHaveAttribute('href', /admin\/myprofile/);
+    await expect(v.page.getByRole('button', { name: 'Set up a passkey' })).toBeDisabled();
+    // Not the generic "try again", which a retry cannot fix
+    await expect(v.page.locator('[data-passkey-message]')).toBeHidden();
+
+    // A reload does not start a new window (it belongs to the password login): the reloaded page knows
+    // it ended and says so before any click
+    await v.page.reload();
+    await expect(v.page.locator('.passkey-offer__expired')).toBeVisible();
+    await expect(v.page.getByRole('button', { name: 'Set up a passkey' })).toBeDisabled();
+    // ... and the server agrees
+    const again = await v.page.request.post('/Security/passkeyregisteroptions', {
+        form: { SecurityID: await v.page.locator('input[name="SecurityID"]').inputValue() },
+    });
+    expect(again.status()).toBe(403);
+    await v.done();
+});
+
+test('the offer left open past its window shows the notice when the tab is visible again, before a click', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    // The page's own clock: the deadline is the server's seconds-left from page load (no polling)
+    await v.page.clock.install();
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
+    await passwordLogin(v.page, 'mfab-passkey-11@example.com');
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await expect(v.page.getByRole('button', { name: 'Set up a passkey' })).toBeEnabled();
+    await expect(v.page.locator('.passkey-offer__expired')).toHaveCount(0);
+
+    // Still within the window: coming back changes nothing
+    await v.page.clock.fastForward('05:00');
+    await v.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(v.page.locator('.passkey-offer__expired')).toHaveCount(0);
+
+    // Past it: the tab becoming visible again shows the notice, without a request or a click
+    let asked = 0;
+    v.page.on('request', (r) => /passkeyregisteroptions/.test(r.url()) && asked++);
+    await v.page.clock.fastForward('06:00');
+    await v.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(v.page.locator('.passkey-offer__expired')).toBeVisible();
+    await expect(v.page.getByRole('button', { name: 'Set up a passkey' })).toBeDisabled();
+    expect(asked, 'no server request for it').toBe(0);
     await v.done();
 });

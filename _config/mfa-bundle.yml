@@ -108,3 +108,11 @@ SilverStripe\MFA\Model\RegisteredMethod:
 #     required_permission_codes: 'CMS_ACCESS'
 SilverStripe\Admin\CMSProfileController:
   required_permission_codes: false
+
+# A signed-in member without CMS access who opens an admin section goes to the signed-in login screen
+# (Security/login, with "Manage your settings") instead of a 403: the CMS log-out link brings them back
+# to admin/pages after signing in again (1.14.1). A page load only; XHR/PJAX/JSON requests keep the 403.
+# Members with any CMS section and anonymous visitors are unchanged. README section 11.
+SilverStripe\Admin\LeftAndMain:
+  extensions:
+    - Restruct\MFABundle\Extensions\AdminFallbackExtension

@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.14.1 (2026-12-15)
+
+### Changed
+
+- The passkey offer after login in the layout and copy approved on 2026-12-15 (en, nl): "Set up a passkey"
+  first, with no heading above it, then the error line (on failure: "We couldn't set up your passkey. Try
+  again or choose "Not now"."), a help line, the line on what the password login does afterwards, "Not
+  now" as a full-width outline button, "How it works" in two lines, and "Manage your settings" (was
+  "Manage your passkeys"). de, fr and es show the English text until translated.
+
+### Fixed
+
+- A member without CMS access who logged out from their profile and signed in again got upstream's 403
+  ("I'm sorry, but you can't access that part of the CMS"): the CMS log-out link returns to `admin`, which
+  forwards to `admin/pages`. A page load of any admin section they may not see now goes to the signed-in
+  login screen. XHR/PJAX and JSON requests keep the 403; members with any CMS section and anonymous
+  visitors are unchanged (`AdminFallbackExtension`; README section 11).
+- "Manage your settings" also on the signed-in login screen ("You're logged in as ..."), where the
+  member's profile is open to them.
+- The passkey offer opened and used after its fresh-login window (`PasskeyLogin.fresh_login_minutes`)
+  said "The passkey could not be added. Please try again.", which a retry cannot fix. The endpoints now
+  answer that case as JSON with `"code": "expired"`, and the offer shows "This page has expired" with the
+  way on (the profile, or signing in again), styled as login-branding's expired login page notice; also
+  before a click, when the tab becomes visible or regains focus once the window has ended. A reload does
+  not start a new window (README section 8).
+- Tests: the browser hosts run with `restruct/silverstripe-login-branding`, whose theme hides the page
+  header on Security pages.
+
 ## 1.14.0 (2026-12-15)
 
 ### Changed

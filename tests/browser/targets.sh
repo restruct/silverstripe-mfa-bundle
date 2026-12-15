@@ -26,6 +26,13 @@ WEBAUTHN_FORK="silverstripe/webauthn-authenticator=https://github.com/restruct/s
 SS5_EXTRA_REPOS="$WEBAUTHN_FORK"
 SS6_EXTRA_REPOS="$WEBAUTHN_FORK"
 
+# restruct/silverstripe-login-branding on both hosts, as sites that pair it with the bundle run it: its
+# login-forms theme hides the page header (.login-form__header), which hid the passkey offer's heading
+# (1.14.1). The specs run against that theme, so a Security page that only works without it shows up.
+LOGIN_BRANDING="restruct/silverstripe-login-branding:^2.2"
+SS5_EXTRA_REQUIRE="$LOGIN_BRANDING"
+SS6_EXTRA_REQUIRE="$LOGIN_BRANDING"
+
 # TOTP needs SS_MFA_SECRET_KEY to encrypt the secret it stores. A fixed TEST value for the scratch
 # hosts and CI only (the same one ci.yml uses for the unit tests).
 BROWSER_ENV="SS_MFA_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

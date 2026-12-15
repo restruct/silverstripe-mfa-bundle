@@ -63,7 +63,8 @@ test('without CMS access: from the offer to the own profile, and a passkey added
     await passwordLogin(v.page, 'mfab-frontend-1@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
 
-    await v.page.getByRole('link', { name: 'Manage your passkeys' }).click();
+    // "Manage your settings" since the approved offer copy v4 (mic, 2026-12-15; was "Manage your passkeys")
+    await v.page.getByRole('link', { name: 'Manage your settings' }).click();
     await expect(v.page).toHaveURL(/\/admin\/myprofile/);
     // Their own record, and no menu of other sections
     // (read-only until sudo mode: the email is shown as text, not as an input)
@@ -222,4 +223,76 @@ test('own profile: no MFA settings field before sudo mode, shown after it; the f
     await expect(v.page.locator('#Form_EditForm_MFASettings_Holder .registered-mfa-method-list-field, #Form_EditForm_MFASettings_Holder [class*="registered-method"]').first()).toBeVisible();
     await expect(v.page.locator('#Form_EditForm_FailedLoginCount_Holder')).toHaveCount(0);
     await v.done();
+});
+
+// A member without CMS access who opens an admin section lands on the signed-in login screen, not on
+// upstream's 403 (mic, 2026-12-15): the CMS log-out link is Security/logout?BackURL=admin, a signed-out
+// /admin forwards to /admin/pages, so signing in again from there went to admin/pages and got
+// "I'm sorry, but you can't access that part of the CMS".
+
+test('without CMS access: log out from the profile, sign in again, land on the signed-in screen with "Manage your settings"', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, baseURL);
+    await passwordLogin(v.page, 'mfab-frontend-8@example.com');
+    await setupLater(v.page);
+    await v.page.goto('/admin/myprofile');
+    await expect(v.page.locator('#Form_EditForm_Email')).toContainText('mfab-frontend-8@example.com');
+
+    // The profile's own log-out link (BackURL=admin)
+    const logout = v.page.locator('.cms-login-status__logout-link');
+    await expect(logout).toHaveAttribute('href', /BackURL=admin/);
+    await logout.click();
+    // Signed out, admin forwards to admin/pages and the login form carries it as BackURL
+    await expect(v.page).toHaveURL(/\/Security\/login\?BackURL=%2Fadmin%2Fpages/);
+    await v.page.locator('input[name="Email"]').fill('mfab-frontend-8@example.com');
+    await v.page.locator('input[name="Password"]').fill(PASSWORD);
+    await v.page.locator('[name="action_doLogin"]').click();
+    await setupLater(v.page);
+
+    // Not the 403: the signed-in login screen, with the way to the profile
+    await expect(v.page).toHaveURL(/\/Security\/login\/?$/);
+    await expect(v.page.getByText("You're logged in as Frontend.")).toBeVisible();
+    await expect(v.page.getByText("I'm sorry, but you can't access that part of the CMS")).toHaveCount(0);
+    await v.page.getByRole('link', { name: 'Manage your settings' }).click();
+    await expect(v.page).toHaveURL(/\/admin\/myprofile/);
+    await v.done();
+});
+
+test('without CMS access: an admin bookmark goes to the signed-in screen; XHR and JSON keep the 403', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, baseURL);
+    await passwordLogin(v.page, 'mfab-frontend-9@example.com');
+    await setupLater(v.page);
+
+    for (const url of ['/admin/pages', '/admin/security', '/admin']) {
+        await v.page.goto(url);
+        await expect(v.page, url).toHaveURL(/\/Security\/login\/?$/);
+        await expect(v.page.getByText("You're logged in as Frontend.")).toBeVisible();
+    }
+
+    // The CMS client's own requests (PJAX) and fetch() asking for JSON: still a 403 they understand, never
+    // a redirect to an HTML page
+    const pjax = await v.page.request.get('/admin/pages', {
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-Pjax': 'CurrentForm,Breadcrumbs', Accept: 'text/html, */*; q=0.01' },
+        maxRedirects: 0,
+    });
+    expect(pjax.status()).toBe(403);
+    const json = await v.page.request.get('/admin/pages', { headers: { Accept: 'application/json' }, maxRedirects: 0 });
+    expect(json.status()).toBe(403);
+    await v.done();
+});
+
+test('a CMS user is unchanged: their sections open, a refused one goes to a section, not to the login screen', async ({ page }) => {
+    // The saved admin session (login.setup.ts) for the section, and the seeded editor for the refusal
+    await page.goto('/admin/pages');
+    await expect(page.locator('.cms-menu')).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/pages/);
+
+    await page.context().clearCookies();
+    await passwordLogin(page, 'mfab-editor@example.com', '/admin/pages');
+    // A CMS user without a method meets the MFA prompt; "Setup later" during the grace period
+    await setupLater(page);
+    await expect(page.locator('.cms-menu')).toBeVisible();
+    // The editor may open Pages only: Security is refused, upstream sends them to Pages
+    await page.goto('/admin/security');
+    await expect(page).toHaveURL(/\/admin\/pages/);
+    await expect(page.locator('.cms-menu')).toBeVisible();
 });

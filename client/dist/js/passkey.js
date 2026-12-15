@@ -316,10 +316,21 @@
     function initOffer(block) {
         var button = block.querySelector('[data-passkey-register-button]');
         block.hidden = false;
+        // "How it works" sits below "Not now" (outside this block) and only makes sense with passkeys
+        var form = block.closest('form');
+        var how = form && form.querySelector('[data-passkey-offer-how]');
+        if (how) {
+            how.hidden = false;
+        }
         if (!button) {
             return;
         }
+        var expiry = offerExpiry(block, button);
         button.addEventListener('click', function () {
+            // The window already ended: say so, without asking the server for a challenge it refuses
+            if (expiry.check()) {
+                return;
+            }
             showMessage(block, '');
             button.disabled = true;
             post(block.dataset.optionsUrl, block).then(function (options) {
@@ -340,8 +351,10 @@
                     return;
                 }
                 block.hidden = true;
+                if (how) {
+                    how.hidden = true;
+                }
                 // "Not now" would only snooze an offer that is done: out of the way
-                var form = block.closest('form');
                 var later = form && form.querySelector('.passkey-offer__later');
                 if (later) {
                     // style, not the hidden attribute: a theme's .btn display rule would win over it
@@ -355,10 +368,107 @@
                 });
                 codes.querySelector('.passkey-codes__done').addEventListener('click', next);
             }).catch(function (error) {
+                // The server's "expired" (the window ended, no sudo mode): a retry cannot help, the notice
+                // says what does
+                if (error && error.fromServer && error.body && error.body.code === 'expired') {
+                    expiry.show();
+                    return;
+                }
                 showMessage(block, messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed));
                 button.disabled = false;
             });
         });
+    }
+
+    // "This page has expired" on the offer. "Set up a passkey" works for PasskeyLogin.fresh_login_minutes
+    // after the password login (or in sudo mode); the page gets the seconds left (data-expires-in, absent
+    // in sudo mode) and keeps its own deadline from page load, so a wrong clock on the device does not
+    // matter. No polling: it is checked when the tab becomes visible, regains focus or comes back from the
+    // back/forward cache (when a stale page is about to be used, as login-branding's expired login page
+    // notice checks), before a click, and once on load.
+    function offerExpiry(block, button) {
+        var left = parseInt(block.dataset.expiresIn, 10);
+        var deadline = isNaN(left) ? null : Date.now() + left * 1000;
+        var shown = false;
+
+        function show() {
+            if (shown) {
+                return;
+            }
+            shown = true;
+            showMessage(block, '');
+            // It cannot work any more on this page; "Not now" and the profile link stay
+            button.disabled = true;
+            // Above the form, where login-branding puts its expired login page notice
+            var form = block.closest('form');
+            if (form && form.parentNode) {
+                form.parentNode.insertBefore(expiredNotice(block), form);
+            } else {
+                block.insertBefore(expiredNotice(block), block.firstChild);
+            }
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            window.removeEventListener('focus', check);
+            window.removeEventListener('pageshow', onPageShow);
+        }
+
+        function check() {
+            if (!shown && deadline !== null && Date.now() >= deadline) {
+                show();
+            }
+            return shown;
+        }
+
+        function onVisibilityChange() {
+            if (document.visibilityState === 'visible') {
+                check();
+            }
+        }
+
+        function onPageShow(event) {
+            if (event.persisted) {
+                check();
+            }
+        }
+
+        if (deadline !== null) {
+            document.addEventListener('visibilitychange', onVisibilityChange);
+            window.addEventListener('focus', check);
+            window.addEventListener('pageshow', onPageShow);
+            check();
+        }
+        return { check: check, show: show };
+    }
+
+    // The notice itself, as login-branding's expired login page notice: role="alert" (it appears without
+    // an action of the person), a warning icon, the text, and a link to the profile where there is one.
+    // Texts go in as text nodes: they are translations, not markup.
+    function expiredNotice(block) {
+        var notice = document.createElement('div');
+        notice.className = 'passkey-offer__expired';
+        notice.setAttribute('role', 'alert');
+        notice.setAttribute('data-passkey-expired', '');
+        // Bootstrap Icons "exclamation-triangle", as login-branding's notice
+        notice.innerHTML = '<svg class="passkey-offer__expired-icon" xmlns="http://www.w3.org/2000/svg"'
+            + ' width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+            + '<path d="M7.938 2.016A.13.13 0 0 1 8.002 2a.13.13 0 0 1 .063.016.15.15 0 0 1 .054.057l6.857'
+            + ' 11.667c.036.06.035.124.002.183a.2.2 0 0 1-.054.06.1.1 0 0 1-.066.017H1.146a.1.1 0 0 1-.066-.017.2.2'
+            + ' 0 0 1-.054-.06.18.18 0 0 1 .002-.183L7.884 2.073a.15.15 0 0 1 .054-.057m1.044-.45a1.13 1.13 0 0'
+            + ' 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767z"/>'
+            + '<path d="M7.002 12a1 1 0 1 1 2 0 1 1 0 0 1-2 0M7.1 5.995a.905.905 0 1 1 1.8 0l-.35 3.507a.552.552'
+            + ' 0 0 1-1.1 0z"/></svg>';
+        var text = document.createElement('p');
+        text.className = 'passkey-offer__expired-text';
+        text.appendChild(document.createTextNode(block.dataset.msgExpired || block.dataset.msgFailed || ''));
+        if (block.dataset.expiredUrl && block.dataset.msgExpiredLink) {
+            var link = document.createElement('a');
+            link.className = 'passkey-offer__expired-link';
+            link.href = block.dataset.expiredUrl;
+            link.appendChild(document.createTextNode(block.dataset.msgExpiredLink));
+            text.appendChild(document.createTextNode(' '));
+            text.appendChild(link);
+        }
+        notice.appendChild(text);
+        return notice;
     }
 
     // --- Recovery codes (with the first passkey) --------------------------------------------------

@@ -7,6 +7,7 @@ namespace Restruct\MFABundle\Extensions;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use SilverStripe\Core\Extension;
 use SilverStripe\Forms\LiteralField;
+use SilverStripe\Security\Member;
 use SilverStripe\Security\MemberAuthenticator\CMSMemberLoginForm;
 use SilverStripe\Security\MemberAuthenticator\MemberLoginForm;
 use SilverStripe\Security\Security;
@@ -23,6 +24,10 @@ use SilverStripe\View\Requirements;
  * Only on the login form proper: the CMS's "session expired" re-login form (CMSMemberLoginForm) is a
  * subclass of MemberLoginForm, but it stays password-only (mic, 2026-12-14).
  *
+ * The signed-in variant of the form ("You're logged in as ...", "Log in as someone else") gets "Manage
+ * your settings" instead, a link to the member's own profile where it is open to them (mic, 2026-12-15):
+ * a member without CMS access lands there after opening an admin URL (AdminFallbackExtension).
+ *
  * @extends Extension<MemberLoginForm>
  */
 class PasskeyLoginFormExtension extends Extension
@@ -30,10 +35,16 @@ class PasskeyLoginFormExtension extends Extension
     public function onBeforeRender(): void
     {
         $form = $this->getOwner();
-        # Not on the "You're logged in as ..." variant of the form either
-        if ($form instanceof CMSMemberLoginForm
-            || Security::getCurrentUser()
-            || !PasskeyLogin::isAvailable()
+        if ($form instanceof CMSMemberLoginForm) {
+            return;
+        }
+        $member = Security::getCurrentUser();
+        if ($member) {
+            $this->addManageSettingsLink($form, $member);
+            return;
+        }
+        # Not on the "You're logged in as ..." variant of the form either (above)
+        if (!PasskeyLogin::isAvailable()
             || $form->Fields()->fieldByName('PasskeyLogin')
         ) {
             return;
@@ -57,6 +68,23 @@ class PasskeyLoginFormExtension extends Extension
         }
 
         Requirements::javascript('restruct/silverstripe-mfa-bundle: client/dist/js/passkey.js', ['defer' => true]);
+        Requirements::css('restruct/silverstripe-mfa-bundle: client/dist/css/passkey.css');
+    }
+
+    /**
+     * "Manage your settings" under "You're logged in as ...", where the member's profile is open to them.
+     */
+    protected function addManageSettingsLink(MemberLoginForm $form, Member $member): void
+    {
+        $link = ProfileFormExtension::profileLinkFor($member);
+        if (!$link || $form->Fields()->fieldByName('ManageSettings')) {
+            return;
+        }
+        $form->Fields()->push(LiteralField::create(
+            'ManageSettings',
+            Security::singleton()->customise(['ProfileLink' => $link])
+                ->renderWith('Restruct\\MFABundle\\Passkey\\Includes\\ManageSettingsLink')
+        ));
         Requirements::css('restruct/silverstripe-mfa-bundle: client/dist/css/passkey.css');
     }
 }

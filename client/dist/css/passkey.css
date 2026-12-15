@@ -61,6 +61,13 @@
     width: 100%;
 }
 
+/* "Manage your settings" (Includes/ManageSettingsLink.ss): a small link to the member's profile, on the
+   offer and on the signed-in login screen */
+.passkey-offer__manage {
+    margin: 0.75rem 0 0;
+    font-size: 0.875rem;
+}
+
 /* Profile list (PasskeyListField) */
 .passkey-list__table {
     width: 100%;

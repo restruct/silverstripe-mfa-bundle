@@ -6,6 +6,7 @@ namespace Restruct\MFABundle\Extensions;
 
 use SilverStripe\Admin\CMSProfileController;
 use SilverStripe\Control\Controller;
+use SilverStripe\Control\Director;
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Extension;
 use SilverStripe\Core\Injector\Injector;
@@ -46,6 +47,20 @@ class ProfileFormExtension extends Extension
     private static array $redact_profile_fields = [
         'FailedLoginCount',
     ];
+
+    /**
+     * The link to the member's own profile ("Manage your settings" on the passkey offer and the signed-in
+     * login screen), or null where it is not open to them (a site closed it again, README section 11):
+     * no link to a page that answers 403.
+     */
+    public static function profileLinkFor(?Member $member): ?string
+    {
+        $profile = CMSProfileController::singleton();
+        if (!$member || !$profile->canView($member)) {
+            return null;
+        }
+        return Controller::join_links(Director::baseURL(), $profile->Link());
+    }
 
     protected function updateCMSFields(FieldList $fields): void
     {

@@ -55,6 +55,10 @@ class MfaBSeed extends DataObject
         'mfab-passkey-6@example.com',
         'mfab-passkey-7@example.com',
         'mfab-passkey-8@example.com',
+        # The offer's layout (v4) and its "page expired" notice (1.14.1)
+        'mfab-passkey-9@example.com',
+        'mfab-passkey-10@example.com',
+        'mfab-passkey-11@example.com',
     ];
 
     # Members without CMS access and without a method, for profile.spec.ts: the profile and its passkey list,
@@ -69,6 +73,9 @@ class MfaBSeed extends DataObject
         'mfab-frontend-6@example.com',
         # The own profile before and after sudo mode: MFA settings field and redacted fields (1.14)
         'mfab-frontend-7@example.com',
+        # Admin URLs without CMS access go to the signed-in login screen (1.14.1)
+        'mfab-frontend-8@example.com',
+        'mfab-frontend-9@example.com',
     ];
 
     public function requireDefaultRecords()
