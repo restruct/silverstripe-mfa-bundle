@@ -15,7 +15,8 @@ use SilverStripe\MFA\Service\EnforcementManager;
  * configured, without changing what every other spec sees: a request carrying the cookie
  * mfab-browser-variant=issuer gets TOTPConfigExtension.issuer = 'Acme Browser CMS', and =period60
  * gets TOTPConfigExtension.period = 60, =allmembers gets EnforcementManager.requires_admin_access = false
- * (MFA for every member, the README's opt-in) and =profileclosed gets upstream's
+ * (MFA for every member: the README's opt-in in 1.13, the bundle's default since 1.14), =cmsonly gets
+ * requires_admin_access = true back (the README's revert to MFA for CMS users only) and =profileclosed gets upstream's
  * CMSProfileController.required_permission_codes = 'CMS_ACCESS' back (the README's revert), for that
  * request only, as if a project had set it in YAML. Registered as a Director middleware by fixtures/_config/variant.yml.
  * See MfaBSeed for why this never loads in a real install.
@@ -33,6 +34,9 @@ class MfaBVariantMiddleware implements HTTPMiddleware
         }
         if ($variant === 'allmembers') {
             Config::modify()->set(EnforcementManager::class, 'requires_admin_access', false);
+        }
+        if ($variant === 'cmsonly') {
+            Config::modify()->set(EnforcementManager::class, 'requires_admin_access', true);
         }
         if ($variant === 'profileclosed') {
             Config::modify()->set(CMSProfileController::class, 'required_permission_codes', 'CMS_ACCESS');

@@ -1,10 +1,11 @@
 import type { Page } from '@playwright/test';
-import { test, expect, freshVisitor } from './support';
+import { test, expect, freshTotp, freshVisitor } from './support';
 
 // Members without CMS access (mic, 2026-12-15): their own CMS profile (admin/myprofile) is open to them,
-// with the passkey list in it, and nothing else in the admin is; and the opt-in that brings every member
-// into MFA (upstream's EnforcementManager.requires_admin_access: false). The seeded mfab-frontend-*
-// members are in no group and have no MFA method (fixtures/MfaBSeed.php).
+// with the passkey list in it, and nothing else in the admin is; and MFA for every member (upstream's
+// EnforcementManager.requires_admin_access: false), opt-in in 1.13 and the bundle's default since 1.14
+// (mic, 2026-12-15). The seeded mfab-frontend-* members are in no group and have no MFA method
+// (fixtures/MfaBSeed.php), so by default they meet the MFA setup prompt after the password.
 
 const PASSWORD = 'Browser-Test-Pass-123!';
 
@@ -39,6 +40,13 @@ async function addVirtualAuthenticator(page: Page): Promise<void> {
     });
 }
 
+/** The bundle's default since 1.14: the setup prompt after the password; "Setup later" during the grace period */
+async function setupLater(page: Page): Promise<void> {
+    await expect(page).toHaveURL(/\/Security\/login\/default\/mfa/);
+    await page.locator('#mfa-app').getByRole('button', { name: 'Setup later' }).click();
+    await expect(page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
+}
+
 async function passwordLogin(page: Page, email: string, backURL = '/'): Promise<void> {
     await page.goto(`/Security/login?BackURL=${encodeURIComponent(backURL)}`);
     await page.locator('input[name="Email"]').fill(email);
@@ -49,6 +57,9 @@ async function passwordLogin(page: Page, email: string, backURL = '/'): Promise<
 test('without CMS access: from the offer to the own profile, and a passkey added there', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    // The offer goes to a member without a method only with MFA for CMS users only (the README's revert);
+    // by default they get the setup prompt (below)
+    await v.page.context().addCookies([{ name: 'mfab-browser-variant', value: 'cmsonly', url: onLocalhost(baseURL) }]);
     await passwordLogin(v.page, 'mfab-frontend-1@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
 
@@ -98,6 +109,7 @@ test('without CMS access: every other admin URL of this host answers 403', async
     }
 
     await passwordLogin(v.page, 'mfab-frontend-2@example.com');
+    await setupLater(v.page);
     await expect(v.page).not.toHaveURL(/\/Security\/login/);
 
     let closed = 0;
@@ -126,14 +138,14 @@ test('a site that closes the profile again: 403 for a member without CMS access'
     const v = await freshVisitor(browser, baseURL, [/the server responded with a status of 403/]);
     await v.page.context().addCookies([{ name: 'mfab-browser-variant', value: 'profileclosed', url: baseURL! }]);
     await passwordLogin(v.page, 'mfab-frontend-5@example.com');
+    await setupLater(v.page);
     await expect(v.page).not.toHaveURL(/\/Security\/login/);
     expect((await v.page.request.get('/admin/myprofile')).status()).toBe(403);
     await v.done();
 });
 
-test('MFA for every member switched on: a member without CMS access or a method gets the setup prompt', async ({ browser, baseURL }) => {
+test('MFA for every member (the default since 1.14): a member without CMS access or a method gets the setup prompt', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, baseURL);
-    await v.page.context().addCookies([{ name: 'mfab-browser-variant', value: 'allmembers', url: baseURL! }]);
     await passwordLogin(v.page, 'mfab-frontend-3@example.com');
     await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
     const app = v.page.locator('#mfa-app');
@@ -146,9 +158,40 @@ test('MFA for every member switched on: a member without CMS access or a method 
     await v.done();
 });
 
-test('MFA for every member not switched on (the default): the same member signs in with the password', async ({ browser, baseURL }) => {
+test('MFA for CMS users only (requires_admin_access: true, the revert): the same member signs in with the password', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, baseURL);
+    await v.page.context().addCookies([{ name: 'mfab-browser-variant', value: 'cmsonly', url: baseURL! }]);
     await passwordLogin(v.page, 'mfab-frontend-4@example.com');
+    await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
+    await v.page.goto('/Security/login');
+    await expect(v.page.getByText("You're logged in as Frontend.")).toBeVisible();
+    await v.done();
+});
+
+test('by default a member without CMS access sets up the authenticator app on the MFA screen and is signed in', async ({ browser, baseURL }) => {
+    test.setTimeout(60_000);
+    const v = await freshVisitor(browser, baseURL);
+    await passwordLogin(v.page, 'mfab-frontend-6@example.com');
+    // Upstream's MFA screen, on the same Security page as the login form
+    await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
+    const app = v.page.locator('#mfa-app');
+    await app.getByRole('button', { name: 'Get started' }).click();
+    // Both methods are listed; the passkey (WebAuthn) needs HTTPS, which this plain-HTTP host is not
+    await expect(v.page.locator('.mfa-method-tile').filter({ hasText: /security key/i })).toHaveCount(1);
+    await v.page.locator('.mfa-method-tile').filter({ hasText: /authenticator app/i }).click();
+    await app.getByRole('button', { name: 'Next' }).click();
+    const secret = (await app.getByText(/^[A-Z2-7]{4}( [A-Z2-7]{4})+$/).innerText()).trim();
+    await app.getByRole('button', { name: 'Next' }).click();
+    await v.page.locator('#totp-code').fill(await freshTotp(secret));
+    const registered = v.page.waitForResponse((r) => r.request().method() === 'POST' && /\/mfa\/register\/totp/.test(r.url()));
+    await app.getByRole('button', { name: 'Next' }).click();
+    expect((await registered).status(), 'TOTP registration accepted').toBe(201);
+
+    // The recovery codes, then signed in
+    await expect(app.getByRole('heading', { name: 'Register with recovery codes' })).toBeVisible();
+    await app.getByRole('button', { name: 'Finish' }).click();
+    await expect(v.page.getByRole('heading', { name: 'Multi-factor authentication is now set up' })).toBeVisible();
+    await v.page.getByRole('button', { name: 'Continue' }).click();
     await expect(v.page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
     await v.page.goto('/Security/login');
     await expect(v.page.getByText("You're logged in as Frontend.")).toBeVisible();

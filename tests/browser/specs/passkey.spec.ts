@@ -45,6 +45,16 @@ async function withoutAutofill(page: Page): Promise<void> {
     });
 }
 
+/**
+ * MFA for CMS users only (the =cmsonly fixture variant: requires_admin_access: true, the README's revert
+ * from the 1.14 default). The offer after login goes to a member without CMS access and without a method
+ * only there; with the bundle's default they meet the MFA setup prompt instead (mic, 2026-12-15), which
+ * profile.spec.ts covers. Set again after clearCookies(), which drops it.
+ */
+async function cmsUsersOnly(page: Page, url: string): Promise<void> {
+    await page.context().addCookies([{ name: 'mfab-browser-variant', value: 'cmsonly', url }]);
+}
+
 async function passwordLogin(page: Page, email: string, backURL = '/'): Promise<void> {
     await page.goto(`/Security/login?BackURL=${encodeURIComponent(backURL)}`);
     await page.locator('input[name="Email"]').fill(email);
@@ -55,6 +65,7 @@ async function passwordLogin(page: Page, email: string, backURL = '/'): Promise<
 test('offer after login, set up a passkey, then sign in with it alone', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
 
     // No passkey yet: the first page after the password login is the offer
     await passwordLogin(v.page, 'mfab-passkey-1@example.com');
@@ -85,6 +96,7 @@ test('offer after login, set up a passkey, then sign in with it alone', async ({
 test('a saved passkey signs in from the email field\'s autofill', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-3@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -102,6 +114,7 @@ test('a saved passkey signs in from the email field\'s autofill', async ({ brows
 test('"Not now" skips the offer and it is not shown again', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
 
     // The offer comes on the first ordinary page after the login (never on a Security/ URL)
     await passwordLogin(v.page, 'mfab-passkey-2@example.com', '/');
@@ -113,6 +126,7 @@ test('"Not now" skips the offer and it is not shown again', async ({ browser, ba
 
     // Snoozed: the next password login goes straight through
     await v.page.context().clearCookies();
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-2@example.com', '/');
     await expect(v.page).not.toHaveURL(/passkeyoffer/);
     await v.done();
@@ -158,6 +172,7 @@ test('a passkey app that does not verify the person is told so, and does not sig
             automaticPresenceSimulation: true,
         },
     });
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-4@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -232,6 +247,7 @@ test('the login card and the offer keep the width of the login fields', async ({
     // The passkey block (help line included) does not widen the card beyond its fields
     expect((await v.page.locator('.passkey-login__help').boundingBox())!.width).toBeLessThanOrEqual(field.width + 1);
 
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-5@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await expect(v.page.getByRole('button', { name: 'Set up a passkey' })).toBeVisible();
@@ -273,7 +289,9 @@ test('add, rename and remove a passkey in the CMS profile', async ({ browser, ba
 // --- MFA for members without CMS access, and recovery codes with the first passkey (mic, 2026-12-14) ---
 
 /** Set up a passkey on the offer after a password login; returns the recovery codes it shows. */
-async function setUpPasskeyFromOffer(page: Page, email: string): Promise<string[]> {
+async function setUpPasskeyFromOffer(page: Page, email: string, url: string): Promise<string[]> {
+    // The offer, with MFA for CMS users only; the MFA step after it happens with either setting
+    await cmsUsersOnly(page, url);
     await passwordLogin(page, email);
     await expect(page).toHaveURL(/\/Security\/passkeyoffer/);
     await page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -288,6 +306,7 @@ async function setUpPasskeyFromOffer(page: Page, email: string): Promise<string[
 test('the first passkey from the offer comes with recovery codes, shown once', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
     await passwordLogin(v.page, 'mfab-passkey-6@example.com');
     await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
     await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
@@ -319,7 +338,7 @@ test('the first passkey from the offer comes with recovery codes, shown once', a
 test('without CMS access, a password login lands on the MFA step and a recovery code finishes it', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL));
     await addVirtualAuthenticator(v.page);
-    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com');
+    const codes = await setUpPasskeyFromOffer(v.page, 'mfab-passkey-7@example.com', onLocalhost(baseURL));
     expect(codes).toHaveLength(15);
 
     await withoutAutofill(v.page);
@@ -342,7 +361,7 @@ test('without CMS access, a password login lands on the MFA step and a recovery 
 test('without CMS access, a wrong recovery code does not sign in', async ({ browser, baseURL }) => {
     const v = await freshVisitor(browser, onLocalhost(baseURL), [/the server responded with a status of 401/]);
     await addVirtualAuthenticator(v.page);
-    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com');
+    await setUpPasskeyFromOffer(v.page, 'mfab-passkey-8@example.com', onLocalhost(baseURL));
 
     await withoutAutofill(v.page);
     await v.page.context().clearCookies();
