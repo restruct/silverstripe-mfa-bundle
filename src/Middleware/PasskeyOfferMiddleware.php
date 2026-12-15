@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Restruct\MFABundle\Middleware;
 
+use Restruct\MFABundle\Extensions\PasskeySecurityExtension;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use SilverStripe\Control\Controller;
 use SilverStripe\Control\Director;
@@ -21,6 +22,10 @@ use SilverStripe\Security\Security;
  * site) without changing the login handlers' own redirects. Only a plain GET for an HTML page counts:
  * not an XHR or fetch, not a Security/ URL (the login, the MFA steps, the offer itself), so nothing
  * that expects data is ever redirected.
+ *
+ * One Security page does count where the offer replaces upstream's MFA setup prompt (1.15): the login
+ * page itself, where a login without a BackURL lands (the framework goes back to the referring page).
+ * Without it, that member would be signed in without being asked at all.
  */
 class PasskeyOfferMiddleware implements HTTPMiddleware
 {
@@ -34,7 +39,7 @@ class PasskeyOfferMiddleware implements HTTPMiddleware
             || !$request->isGET()
             || $request->isAjax()
             || !str_contains((string) $request->getHeader('Accept'), 'text/html')
-            || $this->isSecurityURL($request)
+            || ($this->isSecurityURL($request) && !$this->isLoginPageInPlaceOfPrompt($request))
         ) {
             return $delegate($request);
         }
@@ -48,6 +53,20 @@ class PasskeyOfferMiddleware implements HTTPMiddleware
         return HTTPResponse::create()->redirect(
             Controller::join_links(Security::singleton()->Link('passkeyoffer'), '?BackURL=' . urlencode($backURL))
         );
+    }
+
+    /**
+     * The login page (Security, Security/login) while the offer stands in for upstream's setup prompt:
+     * the MFA steps, the offer, logging out and every other Security action stay untouched.
+     */
+    protected function isLoginPageInPlaceOfPrompt(HTTPRequest $request): bool
+    {
+        if (!$request->getSession()->get(PasskeySecurityExtension::SESSION_REPLACED_PROMPT)) {
+            return false;
+        }
+        $security = strtolower(trim(Director::makeRelative(Security::singleton()->Link()), '/'));
+        $url = strtolower(trim($request->getURL(), '/'));
+        return $url === $security || $url === $security . '/login';
     }
 
     /**
