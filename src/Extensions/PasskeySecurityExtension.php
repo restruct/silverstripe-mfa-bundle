@@ -9,9 +9,12 @@ use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
+use SilverStripe\Admin\CMSProfileController;
+use SilverStripe\Control\Controller;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Extension;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Forms\FieldList;
@@ -19,6 +22,7 @@ use SilverStripe\Forms\Form;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\HiddenField;
 use SilverStripe\Forms\LiteralField;
+use SilverStripe\MFA\Service\MethodRegistry;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\ORM\FieldType\DBField;
 use SilverStripe\Security\LoginAttempt;
@@ -200,6 +204,14 @@ class PasskeySecurityExtension extends Extension
             FieldList::create(
                 LiteralField::create('PasskeyOffer', $owner->customise([
                     'BackURL' => $backURL,
+                    # The offer's last paragraph: does the member already have a second factor to sign in
+                    # with? Recovery codes alone do not count (they are the fallback of one)
+                    'HasSecondFactor' => $this->hasSecondFactor($member),
+                    # "Manage your passkeys": the member's own CMS profile, which the bundle opens to every
+                    # member; no link where a site closed it again (it would answer 403)
+                    'ProfileLink' => CMSProfileController::singleton()->canView($member)
+                        ? Controller::join_links(Director::baseURL(), CMSProfileController::singleton()->Link())
+                        : null,
                 ])->renderWith('Restruct\\MFABundle\\Passkey\\PasskeyOffer')),
                 HiddenField::create('BackURL', null, $backURL)
             ),
@@ -217,6 +229,20 @@ class PasskeySecurityExtension extends Extension
             'Content' => DBField::create_field('HTMLFragment', ''),
             'Form' => $form,
         ])->renderWith($owner->getTemplatesFor('passkeyoffer'));
+    }
+
+    /**
+     * Whether the member has an MFA method to sign in with besides upstream's recovery codes (the
+     * offer's text differs: their password login already asks for it).
+     */
+    protected function hasSecondFactor(Member $member): bool
+    {
+        $backupMethod = Config::inst()->get(MethodRegistry::class, 'default_backup_method');
+        $methods = $member->RegisteredMFAMethods();
+        if ($backupMethod) {
+            $methods = $methods->exclude('MethodClassName', $backupMethod);
+        }
+        return $methods->exists();
     }
 
     /**
