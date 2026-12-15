@@ -1,0 +1,20 @@
+# A member in no group (no CMS access at all), another member whose record they must not reach, and an
+# administrators group they must not be able to join through their own profile.
+SilverStripe\Security\Group:
+  administrators:
+    Title: Profile test administrators
+    Code: profile-test-administrators
+
+SilverStripe\Security\Permission:
+  administrators-admin:
+    Code: ADMIN
+    Group: =>SilverStripe\Security\Group.administrators
+
+SilverStripe\Security\Member:
+  # No group: no CMS access
+  visitor:
+    FirstName: Visitor
+    Email: visitor@example.com
+  other:
+    FirstName: Other
+    Email: other@example.com

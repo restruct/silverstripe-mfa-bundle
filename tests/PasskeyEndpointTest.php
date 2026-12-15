@@ -9,6 +9,7 @@ use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
 use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
+use SilverStripe\Admin\CMSProfileController;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
@@ -359,6 +360,28 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->assertStringContainsString('data-passkey-offer', $body);
         $this->assertStringContainsString('data-passkey-register-button', $body);
         $this->assertStringContainsString('client/dist/js/passkey.js', $body);
+    }
+
+    public function testOfferPageLinksToThePasskeysInTheProfile()
+    {
+        # "Manage your passkeys": the member's own CMS profile, open to every member (mic, 2026-12-15)
+        $member = Member::create(['Email' => 'offerlink@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertMatchesRegularExpression('#<a [^>]*href="/?admin/myprofile"[^>]*>\s*Manage your passkeys\s*</a>#', $body);
+    }
+
+    public function testOfferPageHasNoProfileLinkWhereTheProfileIsClosed()
+    {
+        # A site that closed the profile again (README): no link to a page that answers 403
+        Config::modify()->set(CMSProfileController::class, 'required_permission_codes', 'CMS_ACCESS');
+        $member = Member::create(['Email' => 'offernolink@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('data-passkey-offer', $body, 'control: the offer itself is there');
+        $this->assertStringNotContainsString('admin/myprofile', $body);
     }
 
     public function testOfferPageCarriesAnEmptyRecoveryCodesPanel()
