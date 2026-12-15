@@ -9,10 +9,12 @@ use Restruct\MFABundle\Passkey\PasskeyException;
 use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
+use SilverStripe\Control\Controller;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Control\HTTPResponse_Exception;
+use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Extension;
 use SilverStripe\Core\Injector\Injector;
@@ -21,7 +23,9 @@ use SilverStripe\Forms\Form;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\HiddenField;
 use SilverStripe\Forms\LiteralField;
+use SilverStripe\MFA\Authenticator\LoginHandler as MFALoginHandler;
 use SilverStripe\MFA\Service\MethodRegistry;
+use SilverStripe\MFA\Store\StoreInterface;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\ORM\FieldType\DBField;
 use SilverStripe\Security\LoginAttempt;
@@ -39,7 +43,9 @@ use SilverStripe\View\Requirements;
  * - passkeyloginoptions / passkeylogin: sign in with a passkey (anonymous);
  * - passkeyregisteroptions / passkeyregister / passkeyupdate / passkeyremove: manage the current
  *   member's passkeys (signed in, and in sudo mode or just after a password login);
- * - passkeyoffer / passkeyoffersnooze: the offer to set up a passkey, shown once after a password login.
+ * - passkeyoffer / passkeyoffersnooze: the offer to set up a passkey, shown once after a password login;
+ * - passkeyofferothermethod: from the offer that replaced upstream's MFA setup prompt (1.15), upstream's
+ *   registration for another method (an authenticator app).
  *
  * Every POST needs the form's SecurityID. Everything answers 404 while PasskeyLogin::isAvailable() is
  * false.
@@ -60,6 +66,14 @@ class PasskeySecurityExtension extends Extension
     public const SESSION_FRESH_LOGIN = 'MFABundle.Passkey.FreshLogin';
 
     /**
+     * Session key: the ID of the member whose password login showed the offer in place of upstream's MFA
+     * setup prompt (PasskeyLoginHandlerExtension, 1.15). Only for that member, and only while they have
+     * no registered method, does the offer's "Not now" run upstream's "Setup later" and may the offer open
+     * upstream's registration (replacesPrompt()).
+     */
+    public const SESSION_REPLACED_PROMPT = 'MFABundle.Passkey.ReplacedPrompt';
+
+    /**
      * "code" of the JSON answer when the member may no longer change passkeys: the fresh-login window
      * ended and they are not in sudo mode. The offer page shows its "page expired" notice for it.
      */
@@ -77,6 +91,7 @@ class PasskeySecurityExtension extends Extension
         'passkeyremove',
         'passkeyoffer',
         'passkeyoffersnooze',
+        'passkeyofferothermethod',
     ];
 
     public function passkeyloginoptions(HTTPRequest $request): HTTPResponse
@@ -234,6 +249,10 @@ class PasskeySecurityExtension extends Extension
                     # "Manage your settings": the member's own CMS profile, which the bundle opens to every
                     # member; no link where a site closed it again (it would answer 403)
                     'ProfileLink' => ProfileFormExtension::profileLinkFor($member),
+                    # In place of upstream's setup prompt (1.15): "Use an authenticator app instead", to
+                    # upstream's registration, for a member without a passkey-capable device
+                    'ReplacesPrompt' => $this->replacesPrompt($request->getSession(), $member),
+                    'OtherMethodLink' => $owner->Link('passkeyofferothermethod'),
                     # In PHP, not <%t %> in the attribute: the text has double quotes (ATT escapes them)
                     'MsgFailed' => _t(
                         'Restruct\\MFABundle\\Passkey.OFFER_FAILED',
@@ -292,11 +311,24 @@ class PasskeySecurityExtension extends Extension
 
     /**
      * "Not now" on the offer: do not offer again for PasskeyLogin.offer_snooze_days.
+     *
+     * On the offer that replaced upstream's MFA setup prompt (1.15) it is upstream's "Setup later"
+     * instead, run by upstream's own code (skipRegistration()): HasSkippedMFARegistration, its
+     * onSkipRegistration hook, the end of its sudo mode and store, and the redirect to the BackURL. No
+     * snooze: the next login asks again, as upstream's prompt does.
      */
     public function passkeyoffersnooze(HTTPRequest $request): HTTPResponse
     {
         $this->assertPost($request);
         $member = Security::getCurrentUser();
+        if ($member && $this->replacesPrompt($request->getSession(), $member)) {
+            $request->getSession()->clear(static::SESSION_REPLACED_PROMPT);
+            $handler = $this->mfaLoginHandler($request);
+            if ($handler) {
+                $this->clearForeignStore($request, $member);
+                return $handler->skipRegistration($request);
+            }
+        }
         if ($member) {
             $member->PasskeyOfferSnoozedUntil = DBDatetime::create()
                 ->setValue(DBDatetime::now()->getTimestamp() + PasskeyLogin::snoozeSeconds())
@@ -304,6 +336,103 @@ class PasskeySecurityExtension extends Extension
             $member->write();
         }
         return $this->getOwner()->redirect($this->safeBackURL((string) $request->postVar('BackURL')));
+    }
+
+    /**
+     * "Use an authenticator app instead" on the offer that replaced upstream's MFA setup prompt (1.15):
+     * upstream's own registration screen (Security/login/default/mfa), with every method it offers and
+     * its "Setup later", for the signed-in member.
+     *
+     * It sets up what upstream's doLogin() sets up before that screen: a store for the member, sudo mode
+     * (upstream's mfa() action requires it; its doPerformLogin() ends it once the registration is complete
+     * or skipped), and the BackURL. Only for the member whose prompt this login replaced, while they have
+     * no registered method, and within the fresh-login window of that password login (or in sudo mode):
+     * sudo mode is only ever started on a password the member typed minutes ago, as upstream starts it.
+     */
+    public function passkeyofferothermethod(HTTPRequest $request): HTTPResponse
+    {
+        $this->assertPost($request);
+        $owner = $this->getOwner();
+        $member = Security::getCurrentUser();
+        if (!$member) {
+            $owner->httpError(403);
+        }
+        $session = $request->getSession();
+        $backURL = $this->safeBackURL((string) $request->postVar('BackURL'));
+        $handler = $this->mfaLoginHandler($request);
+        if (!$handler || !$this->replacesPrompt($session, $member)) {
+            return $owner->redirect($backURL);
+        }
+        if (!$this->isFreshOrSudo($session)) {
+            # Too late: back to the offer, which shows its "page expired" notice and the way on
+            return $owner->redirect(
+                Controller::join_links($owner->Link('passkeyoffer'), '?BackURL=' . urlencode($backURL))
+            );
+        }
+
+        # As upstream's doLogin() before its MFA screen
+        Injector::inst()->create(StoreInterface::class, $member)->save($request);
+        Injector::inst()->get(SudoModeServiceInterface::class)->activate($session);
+        $session->set(MFALoginHandler::SESSION_KEY . '.additionalData', ['BackURL' => $backURL]);
+        $session->clear(MFALoginHandler::SESSION_KEY . '.mustLogin');
+
+        return $owner->redirect($handler->Link('mfa'));
+    }
+
+    /**
+     * Whether this session's password login of this member showed the offer in place of upstream's MFA
+     * setup prompt, and the member still has no registered method (once they have one, there is nothing
+     * left to skip or to register first).
+     */
+    protected function replacesPrompt(Session $session, Member $member): bool
+    {
+        return (int) $session->get(static::SESSION_REPLACED_PROMPT) === (int) $member->ID
+            && !$member->RegisteredMFAMethods()->exists();
+    }
+
+    /**
+     * Upstream's MFA login handler (the configured MemberAuthenticator's), for its skip and its
+     * registration screen; null where a project does not use silverstripe/mfa's authenticator.
+     */
+    protected function mfaLoginHandler(HTTPRequest $request): ?MFALoginHandler
+    {
+        # The Security controller's "default" authenticator: silverstripe/mfa installs its own there (Security's
+        # Authenticators property), not as an Injector replacement of the framework's MemberAuthenticator
+        $authenticator = $this->getOwner()->getAuthenticators()['default'] ?? null;
+        $handler = $authenticator ? $authenticator->getLoginHandler($this->getOwner()->Link('login/default')) : null;
+        if (!$handler instanceof MFALoginHandler) {
+            return null;
+        }
+        $handler->setRequest($request);
+        return $handler;
+    }
+
+    /**
+     * Upstream's skip acts on the member of its session store when there is one: a store left in this
+     * session by another member's unfinished login is cleared first, so "Not now" only ever skips for the
+     * signed-in member.
+     */
+    protected function clearForeignStore(HTTPRequest $request, Member $member): void
+    {
+        $spec = Injector::inst()->getServiceSpec(StoreInterface::class);
+        $class = is_string($spec) ? $spec : ($spec['class'] ?? null);
+        if (!$class || !is_callable([$class, 'load'])) {
+            return;
+        }
+        $store = call_user_func([$class, 'load'], $request);
+        if ($store && (int) $store->getMember()?->ID !== (int) $member->ID) {
+            call_user_func([$class, 'clear'], $request);
+        }
+    }
+
+    /**
+     * Within PasskeyLogin.fresh_login_minutes of this session's password login, or in sudo mode.
+     */
+    protected function isFreshOrSudo(Session $session): bool
+    {
+        $fresh = (int) $session->get(static::SESSION_FRESH_LOGIN) + PasskeyLogin::freshLoginSeconds()
+            >= DBDatetime::now()->getTimestamp();
+        return $fresh || Injector::inst()->get(SudoModeServiceInterface::class)->check($session);
     }
 
     /**

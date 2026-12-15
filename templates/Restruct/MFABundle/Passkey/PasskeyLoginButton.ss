@@ -12,5 +12,8 @@
          dialog reads as "passkeys cannot be set up here"; setting one up only happens after a password login --%>
     <p class="passkey-login__help"><%t Restruct\MFABundle\Passkey.NO_PASSKEY_YET 'No passkey yet? Sign in with your password first; you can add one after that.' %></p>
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
+    <%-- Filled in with "1" by passkey.js where the browser can use passkeys: the server then shows the passkey
+         offer instead of upstream's MFA setup prompt to a member who may still skip it (1.15) --%>
+    <input type="hidden" name="PasskeySupported" value="" data-passkey-supported>
     <p class="passkey-login__divider"><span><%t Restruct\MFABundle\Passkey.OR_EMAIL_PASSWORD 'Or use email and password' %></span></p>
 </div>

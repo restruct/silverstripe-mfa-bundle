@@ -19,7 +19,12 @@ use SilverStripe\Security\MemberAuthenticator\LoginHandler;
  * - remembers when it happened, so the member may add a passkey for a few minutes without sudo mode
  *   (PasskeyLogin.fresh_login_minutes);
  * - when the member has no passkey that can sign in on its own, flags the session for
- *   PasskeyOfferMiddleware to show the offer once, unless they chose "Not now" recently.
+ *   PasskeyOfferMiddleware to show the offer once, unless they chose "Not now" recently;
+ * - when this login showed no MFA setup prompt because the offer replaces it (1.15, the bundle's
+ *   EnforcementManager::offersPasskeyInsteadOfSetupPrompt()), always shows the offer and marks the
+ *   session with the member's ID, so the offer's "Not now" is upstream's "Setup later" and it can open
+ *   upstream's registration for another method. The 30-day snooze does not apply there: the prompt it
+ *   replaces asks at every login too.
  *
  * A passkey login also fires afterLogin (PasskeySecurityExtension::passkeylogin()); it is recognised
  * by its session marker and skipped.
@@ -36,9 +41,20 @@ class PasskeyLoginHandlerExtension extends Extension
         }
         $session = $request->getSession();
         if ($session->get(PasskeySecurityExtension::SESSION_PASSKEY_LOGIN)) {
+            # Nor does a passkey login continue an earlier replaced setup prompt in this session
+            $session->clear(PasskeySecurityExtension::SESSION_REPLACED_PROMPT);
             return;
         }
         $session->set(PasskeySecurityExtension::SESSION_FRESH_LOGIN, DBDatetime::now()->getTimestamp());
+
+        # In place of upstream's setup prompt (the same decision that skipped it in this login's doLogin())
+        if (PasskeyLogin::offersInsteadOfSetupPrompt($member, $request)) {
+            $session->set(PasskeySecurityExtension::SESSION_REPLACED_PROMPT, $member->ID);
+            $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
+            return;
+        }
+        # Any other login (after the MFA step, another member) ends an earlier replaced prompt in this session
+        $session->clear(PasskeySecurityExtension::SESSION_REPLACED_PROMPT);
 
         # Not to a member who still has to finish their MFA setup: a passkey could not sign them in yet
         if (!PasskeyLogin::config()->get('offer_after_login')

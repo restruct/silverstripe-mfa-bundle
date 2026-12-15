@@ -1,0 +1,41 @@
+# Members without a registered MFA method, with and without CMS access, and one with a method (an
+# authenticator app and recovery codes). Since 1.15 the passkey offer replaces upstream's MFA setup prompt
+# for a member who may still skip it (mic, 2026-12-15).
+SilverStripe\Security\Group:
+  editors:
+    Title: Editors
+    Code: offer-prompt-editors
+
+SilverStripe\Security\Permission:
+  editors-cms:
+    Code: CMS_ACCESS_LeftAndMain
+    Group: =>SilverStripe\Security\Group.editors
+
+SilverStripe\MFA\Model\RegisteredMethod:
+  visitor-totp:
+    MethodClassName: "SilverStripe\\TOTP\\Method"
+  visitor-backup:
+    MethodClassName: "SilverStripe\\MFA\\BackupCode\\Method"
+
+SilverStripe\Security\Member:
+  # No group: no CMS access
+  visitor:
+    Email: visitor@example.com
+    FirstName: Visitor
+    Password: Original-Passw0rd-Visitor
+  # A second one, for comparing "Not now" with upstream's "Setup later" side by side
+  otherVisitor:
+    Email: other-visitor@example.com
+    FirstName: Other
+    Password: Original-Passw0rd-Visitor
+  editor:
+    Email: editor@example.com
+    FirstName: Editor
+    Password: Original-Passw0rd-Visitor
+    Groups: =>SilverStripe\Security\Group.editors
+  visitorWithMethod:
+    Email: visitor-with@example.com
+    FirstName: Keyholder
+    Password: Original-Passw0rd-Visitor
+    RegisteredMFAMethods: =>SilverStripe\MFA\Model\RegisteredMethod.visitor-totp,=>SilverStripe\MFA\Model\RegisteredMethod.visitor-backup
+    DefaultRegisteredMethodID: =>SilverStripe\MFA\Model\RegisteredMethod.visitor-totp

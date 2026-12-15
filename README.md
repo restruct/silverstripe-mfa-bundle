@@ -244,6 +244,60 @@ composer require restruct/silverstripe-mfa-bundle
 Then add `SS_MFA_SECRET_KEY` to `.env` ([section 1](#1-set-encryption-key-required)) and run
 `dev/build`. That's it. MFA is enforced with a 6-month grace period out of the box.
 
+### Upgrading to 1.15: the passkey offer instead of the setup prompt
+
+**Behaviour change.** A member without a second factor who may still skip setting one up (the grace
+period, or "MFA Required" off) no longer meets upstream's MFA setup prompt ("Add extra security to your
+account") after the password: **they are signed in and get the passkey offer** instead, with "Set up a
+passkey", "Not now" and "Use an authenticator app instead"
+([section 8](#8-sign-in-with-a-passkey-on-by-default)). Nothing else moves:
+
+- **Where setting up is mandatory** (the grace period is over, or "MFA Required" without a grace period),
+  upstream's setup screen stays: the member is not signed in before a second factor exists.
+- **Where the browser cannot use passkeys**, or passkeys do not work on the site (no HTTPS, webauthn-lib
+  older than 5.3.13, `PasskeyLogin.enabled: false`), upstream's setup prompt stays, with "Setup later".
+- **Members with a method** get the MFA step as before (section 9), a trusted browser still skips it
+  (section 7), the CMS re-login stays password-only, and the passkey login is unchanged.
+- **"Not now" is upstream's "Setup later"**: same database and session state, and the next login asks
+  again. It no longer snoozes the offer for 30 days for these members; the snooze stays for members whose
+  MFA setup is complete.
+- **A front end with its own login form** gets the offer only where it renders the bundle's passkey block
+  (the framework's `MemberLoginForm`, which carries the `PasskeySupported` field passkey.js fills in);
+  any other form keeps upstream's prompt.
+
+To keep upstream's prompt everywhere, as up to 1.14:
+
+```yaml
+Restruct\MFABundle\Passkey\PasskeyLogin:
+  offer_replaces_setup_prompt: false
+```
+
+A project that replaces `SilverStripe\MFA\Service\EnforcementManager` with its own class (not the
+bundle's) keeps upstream's prompt. Nothing to run: no schema change.
+
+**What 1.15 changes in upstream's code: nothing replaced.** No upstream template, React component or
+controller is overridden; upstream's setup screen and its skip run as shipped. 1.15 works through hooks
+the bundle already had:
+
+| Upstream class | How the bundle touches it | Since | 1.15 |
+|----------------|---------------------------|-------|------|
+| `SilverStripe\MFA\Service\EnforcementManager` | Injector replacement (subclass) | 1.10 | changed: `shouldRedirectToMFA()` answers false on the login POST where the offer replaces the prompt |
+| `SilverStripe\Security\MemberAuthenticator\LoginHandler` (and mfa's subclass) | extension, `afterLogin` | 1.11 | changed: flags the offer in place of the prompt |
+| `SilverStripe\Security\Security` | extension, passkey actions | 1.11 | changed: `passkeyofferothermethod`; "Not now" calls upstream's public `skipRegistration()` |
+| `SilverStripe\Security\MemberAuthenticator\MemberLoginForm` | extension, passkey block | 1.11 | changed: the hidden `PasskeySupported` field |
+| `SilverStripe\Control\Director` | middleware (`PasskeyOfferMiddleware`) | 1.11 | unchanged |
+| `SilverStripe\MFA\Authenticator\LoginHandler` | opt-in Injector replacement `SingleCheckLoginHandler` (1.6); extension, trusted devices (1.10) | 1.6 | unchanged |
+| `SilverStripe\MFA\Authenticator\ChangePasswordHandler` | Injector replacement (subclass) | 1.9.1 | unchanged |
+| `SilverStripe\TOTP\RegisterHandler`, `SilverStripe\TOTP\VerifyHandler` | Injector replacements (subclasses, 1.8); extension `TOTPConfigExtension` (1.7) | 1.7 | unchanged |
+| `SilverStripe\WebAuthn\RegisterHandler`, `SilverStripe\WebAuthn\VerifyHandler` | Injector replacements (subclasses) | 1.11 | unchanged |
+| `SilverStripe\SiteConfig\SiteConfig`, `SilverStripe\Security\Member`, `SilverStripe\MFA\Model\RegisteredMethod`, `SilverStripe\Admin\LeftAndMain` | extensions | 1.x | unchanged |
+| `SilverStripe\Admin\CMSProfileController`, `EnforcementManager.requires_admin_access`, the handlers' `user_help_link`, WebAuthn `authenticator_attachment`, login-forms' `excluded_actions` | config values | 1.x | `excluded_actions`: one more action |
+
+One new dependency on upstream internals: "Use an authenticator app instead" sets up the session state
+upstream's `doLogin()` sets up before its MFA screen (the `StoreInterface` store, sudo mode,
+`MFALogin.additionalData` and `.mustLogin`), so a change to those in silverstripe/mfa shows up in the
+bundle's tests (`PasskeyOfferReplacesPromptTest`), not silently.
+
 ### Upgrading to 1.14: MFA for every member
 
 **Behaviour change.** From 1.14 the bundle sets `EnforcementManager.requires_admin_access: false`
@@ -613,9 +667,31 @@ repeats that hint.
 - **Offered once after a password login** to a member without a passkey that can sign in on its own,
   on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
-  sign them in yet. Since 1.14 MFA applies to every member ([section 10](#10-mfa-for-every-member-on-by-default)), so a member without
-  any method gets upstream's setup prompt instead, where the passkey is one of the choices; the offer
-  follows once their setup is complete. Since 1.14.1 it opens with the "Set up a passkey" button (no
+  sign them in yet.
+- **In place of upstream's MFA setup prompt (since 1.15).** Since 1.14 MFA applies to every member
+  ([section 10](#10-mfa-for-every-member-on-by-default)), so a member without any method meets
+  upstream's setup prompt after the password. Where that prompt would let them skip ("Setup later":
+  the grace period, or "MFA Required" off) and their browser can use passkeys, they get the offer
+  instead, signed in as "Setup later" would sign them in:
+  - **"Set up a passkey"** adds the passkey and its recovery codes: their MFA setup is complete, and
+    the next password login asks for the passkey (or a recovery code).
+  - **"Not now"** is upstream's "Setup later" itself (`skipRegistration()`): it sets
+    `HasSkippedMFARegistration`, runs upstream's `onSkipRegistration` hook and asks again at the next
+    login, as upstream's prompt does. No 30-day snooze here.
+  - **"Use an authenticator app instead"** opens upstream's own setup screen for the member, with every
+    method it offers and its "Setup later", for a member whose device cannot store a passkey. Like
+    "Set up a passkey" it works within `fresh_login_minutes` of the password login: upstream's screen
+    needs sudo mode, which the bundle starts for it only on that fresh password, as upstream starts it
+    at login, and upstream ends it once the setup is complete or skipped.
+  - **Where setting up is mandatory** (the grace period is over, or "MFA Required" without one),
+    upstream's screen stays: the member is not signed in until a second factor exists, and the offer
+    runs signed in. The passkey is one of the choices there (over HTTPS).
+  - **Without passkeys** upstream's prompt stays: a browser without WebAuthn (the login form's
+    `PasskeySupported` field, filled in by passkey.js, stays empty), or a site where passkey login is
+    off (see "When it switches on" below). The CMS re-login form has no passkey block, so it keeps
+    upstream's prompt too.
+  - Switch it off with `PasskeyLogin.offer_replaces_setup_prompt: false`.
+- **The offer's layout.** Since 1.14.1 it opens with the "Set up a passkey" button (no
   heading above it), then a help line, a line on what the password login does afterwards, "Not now",
   "How it works" in two lines, and "Manage your settings". The line on the password login: for a member
   without a second factor yet (only where a site limits MFA to CMS users again), that it will also need
@@ -668,6 +744,7 @@ Restruct\MFABundle\Passkey\PasskeyLogin:
   enabled: false
   # offer_after_login: true      # the offer after a password login
   # offer_snooze_days: 30        # "Not now" asks again after this
+  # offer_replaces_setup_prompt: true  # the offer instead of upstream's setup prompt while it can be skipped (1.15)
   # fresh_login_minutes: 10      # adding a passkey without sudo mode just after a password login
   # signal_credentials: true     # tell the browser which passkeys the site knows (Signal API)
 ```
@@ -730,7 +807,11 @@ What it does with the bundle's default:
 - **The setup prompt for every member at login.** After the password, a member without a method gets
   upstream's MFA screen: register an authenticator app or a passkey, then save the recovery codes it
   shows (upstream requires them with the first method). Members with a method get the MFA step as
-  before (section 9).
+  before (section 9). **Since 1.15, while the member may still skip it** (the grace period), and their
+  browser can use passkeys, the passkey offer replaces that prompt: "Set up a passkey" (with recovery
+  codes), "Not now" (upstream's "Setup later") or "Use an authenticator app instead" (upstream's screen)
+  ([section 8](#8-sign-in-with-a-passkey-on-by-default)). Where setting up is mandatory, upstream's
+  screen stays.
 - **The skip rules are upstream's, and "MFA Required" now covers every member**
   ([section 4](#4-mfa-requirement-enabled-by-default)). During the grace period (the bundle's default:
   180 days from the first `dev/build`) "Setup later" signs them in, and they are asked again at every
@@ -870,6 +951,7 @@ SilverStripe\Admin\CMSProfileController:
 | `PasskeyLogin` | `enabled` | true | The passkey button, the passkey list and the offer (only where safe, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyLogin` | `offer_after_login` | true | Offer a passkey once after a password login |
 | `PasskeyLogin` | `offer_snooze_days` | 30 | Days before "Not now" offers again |
+| `PasskeyLogin` | `offer_replaces_setup_prompt` | true | The offer instead of upstream's MFA setup prompt while the member may skip it, where the browser can use passkeys (1.15, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyLogin` | `fresh_login_minutes` | 10 | Minutes after a password login in which a passkey can be added without sudo mode (the offer; the profile needs sudo mode) |
 | `PasskeyLogin` | `signal_credentials` | true | Tell the browser which passkeys the site knows (WebAuthn Signal API, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyCredentials` | `aaguid_names` | common providers | Default passkey names by authenticator AAGUID |

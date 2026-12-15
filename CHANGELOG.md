@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.15.0 (2026-12-15)
+
+### Changed
+
+- **Behaviour change: the passkey offer instead of upstream's MFA setup prompt** for a member without a
+  second factor who may still skip setting one up (the grace period, or "MFA Required" off), where the
+  browser can use passkeys and passkey login works on the site (mic, 2026-12-15). After the password the
+  member is signed in, as upstream's "Setup later" would sign them in, and gets the offer: "Set up a
+  passkey" adds the passkey with its recovery codes (MFA setup complete); "Not now" runs upstream's own
+  "Setup later" (`skipRegistration()`: `HasSkippedMFARegistration`, the `onSkipRegistration` hook; the
+  next login asks again, no 30-day snooze); "Use an authenticator app instead" opens upstream's setup
+  screen for the member. Upstream's screen stays where setting up is mandatory (grace period over, or
+  no grace period), for a browser without WebAuthn, where passkey login is off, and on the CMS re-login.
+  Members with a method get the MFA step as before. Switch off with
+  `PasskeyLogin.offer_replaces_setup_prompt: false` (README "Upgrading to 1.15", sections 8 and 10).
+- The login form carries a `PasskeySupported` field, filled in by passkey.js where the browser can use
+  passkeys; the server routes on it only for members who may skip the setup anyway.
+- New copy on the offer: "Use an authenticator app instead" (en), "Liever een authenticator-app
+  gebruiken" (nl). de, fr and es show the English text until translated.
+- Upstream code: nothing new replaced, no upstream template, React component or controller overridden.
+  Changed hooks the bundle already had: the `EnforcementManager` Injector replacement
+  (`shouldRedirectToMFA()`), the `afterLogin` extension on the framework's `LoginHandler`, the Security
+  extension (new action `passkeyofferothermethod`; "Not now" calls upstream's public
+  `skipRegistration()`), the `MemberLoginForm` extension (the `PasskeySupported` field). New dependency on
+  upstream internals: the session state of its MFA screen (store, sudo mode, `MFALogin.*` keys). Full list
+  of the bundle's touch points, existing and changed: README "Upgrading to 1.15".
+
 ## 1.14.1 (2026-12-15)
 
 ### Changed

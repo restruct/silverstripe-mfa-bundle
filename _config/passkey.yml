@@ -50,6 +50,7 @@ SilverStripe\LoginForms\EnablerExtension:
     - 'passkeyupdate'
     - 'passkeyremove'
     - 'passkeyoffersnooze'
+    - 'passkeyofferothermethod'
 ---
 Name: mfa-bundle-passkey-middleware
 After:

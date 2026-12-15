@@ -26,6 +26,15 @@
     margin-top: 0.75rem;
 }
 
+/* "Use an authenticator app instead" (only where the offer replaces upstream's MFA setup prompt, 1.15): a
+   centred link under "Not now" */
+.passkey-offer__other {
+    display: block;
+    width: 100%;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+}
+
 /* "How it works": a thin divider, a small heading, two lines */
 .passkey-offer__how {
     margin-top: 1.25rem;
@@ -46,6 +55,7 @@
 
 /* The width cap passkey.css gives the offer body, for the parts now outside it */
 .passkey-offer__later,
+.passkey-offer__other,
 .passkey-offer__how,
 .passkey-offer__manage {
     max-width: 330px;

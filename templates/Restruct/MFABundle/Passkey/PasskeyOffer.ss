@@ -37,6 +37,15 @@
 <button type="submit" name="action_passkeyoffersnooze" class="btn btn-outline-secondary passkey-offer__later">
     <%t Restruct\MFABundle\Extensions\PasskeySecurityExtension.NOT_NOW 'Not now' %>
 </button>
+<%-- In place of upstream's MFA setup prompt only (1.15): upstream's registration for another method, so a
+     member without a passkey-capable device is not stuck. Outside the passkey block, like "Not now". The
+     label awaits mic's approval. --%>
+<% if $ReplacesPrompt %>
+    <button type="submit" name="action_passkeyofferothermethod" formaction="$OtherMethodLink.ATT"
+            class="btn btn-link passkey-offer__other" data-passkey-offer-other>
+        <%t Restruct\MFABundle\Passkey.OFFER_OTHER_METHOD 'Use an authenticator app instead' %>
+    </button>
+<% end_if %>
 <%-- Shown by passkey.js with the passkey block (pointless where the browser has no passkeys) --%>
 <div class="passkey-offer__how" data-passkey-offer-how hidden>
     <h3 class="passkey-offer__how-title"><%t Restruct\MFABundle\Passkey.OFFER_HOW_TITLE 'How it works' %></h3>
