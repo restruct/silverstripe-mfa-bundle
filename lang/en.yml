@@ -125,7 +125,9 @@ en:
     NEVER_USED: 'Not yet'
     NONE: 'You have no passkeys yet. With a passkey you sign in with your fingerprint, face or device PIN, without a password or code.'
     NO_PASSKEY_YET: 'No passkey yet? Sign in with your password first; you can add one after that.'
-    OFFER_BACKUP_NO_SECOND_FACTOR: 'You can still use your password, but you''ll also need your passkey. You''ll get recovery codes in case you lose your device.'
+    # Until 1.15.1; variant A as approved by mic on 2026-12-17 (decision 17) below
+    # OFFER_BACKUP_NO_SECOND_FACTOR: 'You can still use your password, but you''ll also need your passkey. You''ll get recovery codes in case you lose your device.'
+    OFFER_BACKUP_NO_SECOND_FACTOR: 'If you sign in with your password, you''ll also need your passkey. You''ll get recovery codes in case you lose your device.'
     OFFER_BACKUP_SECOND_FACTOR: 'You can still sign in with your password and your usual second step.'
     OFFER_EXPIRED: 'This page has expired. You can still add a passkey from your profile, after confirming your password.'
     OFFER_EXPIRED_LINK: 'Go to your profile'

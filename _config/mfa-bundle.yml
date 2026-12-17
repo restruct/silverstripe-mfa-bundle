@@ -63,6 +63,9 @@ SilverStripe\MFA\Authenticator\LoginHandler:
   extensions:
     # Trusted devices: trusts the browser after a passed MFA check when the login form checkbox was ticked
     - Restruct\MFABundle\Extensions\TrustedDeviceLoginHandlerExtension
+    # ?register=<method> on the MFA screen opens that method's registration instead of upstream's
+    # introduction: the passkey offer's "Use an authenticator app instead" (1.16.0)
+    - Restruct\MFABundle\Extensions\MFARegisterMethodExtension
 
 # SS default: https://userhelp.silverstripe.org/en/5/optional_features/multi-factor_authentication/user_manual/regaining_access/
 SilverStripe\MFA\BackupCode\RegisterHandler:

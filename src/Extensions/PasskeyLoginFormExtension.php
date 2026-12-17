@@ -47,6 +47,7 @@ class PasskeyLoginFormExtension extends Extension
         $member = Security::getCurrentUser();
         if ($member) {
             $this->clearPendingOffer($form);
+            $this->markSignedInScreen($form);
             $this->addManageSettingsLink($form, $member);
             return;
         }
@@ -64,7 +65,7 @@ class PasskeyLoginFormExtension extends Extension
             'LoginURL' => $security->Link('passkeylogin'),
             'BackURL' => (string) ($form->Fields()->dataFieldByName('BackURL')?->dataValue()
                 ?: $form->getController()?->getRequest()?->requestVar('BackURL')),
-        ])->renderWith('Restruct\\MFABundle\\Passkey\\PasskeyLoginButton');
+        ] + static::helpParts())->renderWith('Restruct\\MFABundle\\Passkey\\PasskeyLoginButton');
         $form->Fields()->unshift(LiteralField::create('PasskeyLogin', $block));
 
         # Saved passkeys appear in the email field's autofill (conditional mediation). Needs the field to
@@ -75,6 +76,38 @@ class PasskeyLoginFormExtension extends Extension
         }
 
         Requirements::javascript('restruct/silverstripe-mfa-bundle: client/dist/js/passkey.js', ['defer' => true]);
+        Requirements::css('restruct/silverstripe-mfa-bundle: client/dist/css/passkey.css');
+    }
+
+    /**
+     * "No passkey yet? Sign in with your password first; you can add one after that." in two parts: the
+     * opening question (HelpLead, medium weight in passkey.css) and the rest (HelpRest), split after the
+     * first question mark of the translated string (1.16.0, mic's passkey UI review of 2026-12-17). One lang
+     * string as before, so the text and its translations are unchanged; without a question mark the whole
+     * line is HelpRest. Both are plain text, escaped by the template.
+     *
+     * @return array{HelpLead: string, HelpRest: string}
+     */
+    public static function helpParts(): array
+    {
+        $text = _t(
+            'Restruct\\MFABundle\\Passkey.NO_PASSKEY_YET',
+            'No passkey yet? Sign in with your password first; you can add one after that.'
+        );
+        if (preg_match('/^(.+?\?)\s+(.+)$/su', $text, $parts)) {
+            return ['HelpLead' => $parts[1], 'HelpRest' => $parts[2]];
+        }
+        return ['HelpLead' => '', 'HelpRest' => $text];
+    }
+
+    /**
+     * The signed-in login screen ("You're logged in as ...", "Log in as someone else") at the login card's
+     * width, its name line larger and its button an outline (1.16.0, mic's passkey UI review of 2026-12-17):
+     * a class on the form for passkey.css. The framework's own strings stay as they are.
+     */
+    protected function markSignedInScreen(MemberLoginForm $form): void
+    {
+        $form->addExtraClass('passkey-signed-in');
         Requirements::css('restruct/silverstripe-mfa-bundle: client/dist/css/passkey.css');
     }
 
