@@ -93,6 +93,11 @@ class MfaBSeed extends DataObject
         'mfab-prompt-6@example.com',
         'mfab-prompt-7@example.com',
         'mfab-prompt-8@example.com',
+        # mic's decisions on the passkey UI review (1.16.0, 2026-12-17): ui-review.spec.ts
+        'mfab-prompt-9@example.com',
+        'mfab-prompt-10@example.com',
+        'mfab-prompt-11@example.com',
+        'mfab-prompt-12@example.com',
     ];
 
     public function requireDefaultRecords()
