@@ -268,7 +268,7 @@ class PasskeySecurityExtension extends Extension
                         'We couldn\'t set up your passkey. Try again or choose "Not now".'
                     ),
                     # The browser's InvalidStateError: this device holds one of the member's passkeys
-                    # already (variant C; proposed 2026-12-17, awaiting mic's approval)
+                    # already (variant C; approved by mic on 2026-12-17, 266)
                     'MsgExists' => _t(
                         'Restruct\\MFABundle\\Passkey.OFFER_EXISTS',
                         'This device already has a passkey for this site. Choose "Not now" to continue.'
@@ -325,7 +325,9 @@ class PasskeySecurityExtension extends Extension
     }
 
     /**
-     * "Not now" on the offer: do not offer again for PasskeyLogin.offer_snooze_days.
+     * "Not now" on the offer: do not offer again for PasskeyLogin.offer_snooze_days. On variant C ("Add a
+     * passkey on this device") for PasskeyLogin.offer_new_device_snooze_days, by default 0: this login
+     * only, nothing stored (mic 266, 2026-12-17).
      *
      * On the offer that replaced upstream's MFA setup prompt (1.15) it is upstream's "Setup later"
      * instead, run by upstream's own code (skipRegistration()): HasSkippedMFARegistration, its
@@ -344,9 +346,20 @@ class PasskeySecurityExtension extends Extension
                 return $handler->skipRegistration($request);
             }
         }
-        if ($member) {
+        // if ($member) {
+        //     $member->PasskeyOfferSnoozedUntil = DBDatetime::create()
+        //         ->setValue(DBDatetime::now()->getTimestamp() + PasskeyLogin::snoozeSeconds())
+        //         ->getValue();
+        //     $member->write();
+        // }
+        # Variant C (the member has a passkey that signs in): for this login only unless
+        # offer_new_device_snooze_days is above 0 (mic 266, 2026-12-17); A and B as before
+        $seconds = $member && PasskeyCredentials::forMember($member)->hasLoginCapable()
+            ? PasskeyLogin::newDeviceSnoozeSeconds()
+            : PasskeyLogin::snoozeSeconds();
+        if ($member && $seconds > 0) {
             $member->PasskeyOfferSnoozedUntil = DBDatetime::create()
-                ->setValue(DBDatetime::now()->getTimestamp() + PasskeyLogin::snoozeSeconds())
+                ->setValue(DBDatetime::now()->getTimestamp() + $seconds)
                 ->getValue();
             $member->write();
         }

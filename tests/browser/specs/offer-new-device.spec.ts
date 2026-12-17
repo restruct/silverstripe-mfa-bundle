@@ -9,7 +9,7 @@ import { test, expect, freshVisitor } from './support';
 // hosts upstream's WebAuthn method is unavailable (passkey.spec.ts). The MFA step done with a passkey
 // (from this device or a phone's QR code) is covered by PasskeyOfferNewDeviceTest.
 //
-// The copy awaits mic's approval: these specs pin the proposed English text.
+// The copy as approved by mic on 2026-12-17 (266): these specs pin the English text.
 
 const PASSWORD = 'Browser-Test-Pass-123!';
 const BUTTON_C = 'Add a passkey on this device';

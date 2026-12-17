@@ -194,7 +194,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
     /**
      * The offer page for a member who has a passkey: variant C's button, help line and text, with the
      * offer's other parts ("Not now", "How it works", "Manage your settings") as for A and B. The copy
-     * awaits mic's approval (PR body).
+     * was approved by mic on 2026-12-17 (266).
      */
     public function testTheOfferPageShowsVariantC()
     {

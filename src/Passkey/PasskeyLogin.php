@@ -59,12 +59,22 @@ class PasskeyLogin
      * they just used. The server cannot know which device holds a passkey, but a password login by such
      * a member hints that this one has none (a passkey that does not sync, a new computer). Also when the
      * MFA step of that login was done with a passkey (the browser's cross-device QR code looks the same
-     * to the server); never after a passkey login. Same offer page and "Not now" snooze
-     * (offer_snooze_days, per member) as for a member without a passkey. Needs offer_after_login.
+     * to the server); never after a passkey login. Same offer page as for a member without a passkey;
+     * its "Not now" is for that login only (offer_new_device_snooze_days). Needs offer_after_login.
      *
      * @config
      */
     private static bool $offer_on_new_device = true;
+
+    /**
+     * Days before a member who chose "Not now" on variant C ("Add a passkey on this device") is offered
+     * it again. 0 (default, mic 266 of 2026-12-17): for that login only, nothing is stored, and the next
+     * password login on any device may offer it again. Above 0 it uses the same per-member
+     * PasskeyOfferSnoozedUntil as variants A and B (offer_snooze_days), which then also holds back C.
+     *
+     * @config
+     */
+    private static int $offer_new_device_snooze_days = 0;
 
     /**
      * The login form's field that passkey.js fills in with "1" where the browser can use passkeys.
@@ -207,6 +217,11 @@ class PasskeyLogin
     public static function snoozeSeconds(): int
     {
         return max(0, (int) static::config()->get('offer_snooze_days')) * 86400;
+    }
+
+    public static function newDeviceSnoozeSeconds(): int
+    {
+        return max(0, (int) static::config()->get('offer_new_device_snooze_days')) * 86400;
     }
 
     public static function freshLoginSeconds(): int
