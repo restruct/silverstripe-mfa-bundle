@@ -8,13 +8,11 @@ use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
 use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
-use SilverStripe\Control\Cookie;
 use SilverStripe\Control\Cookie_Backend;
 use SilverStripe\Control\CookieJar;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
-use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
@@ -113,7 +111,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         // $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
         # Changed on purpose (mic 267, 2026-12-17): "Not now" on C snoozes this device (a cookie), not the member
         $this->assertNull($snoozed->getValue(), 'nothing per member');
-        $this->assertContains((string) $member->ID, explode(',', (string) Cookie::get(self::DEVICE_COOKIE)), 'this device');
+        $this->assertContains((string) $member->ID, explode(',', (string) $this->deviceCookie()), 'this device');
 
         # The next password login on this device: not offered while snoozed
         $this->logOut();
@@ -142,14 +140,14 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
 
         $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
         $this->assertNull(Member::get()->byID($member->ID)->PasskeyOfferSnoozedUntil, 'nothing per member');
-        $this->assertContains((string) $member->ID, explode(',', (string) Cookie::get(self::DEVICE_COOKIE)), 'the device cookie');
+        $this->assertContains((string) $member->ID, explode(',', (string) $this->deviceCookie()), 'the device cookie');
 
         # The same device: not offered
         $this->logInAgain($member, $authenticator);
         $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'this device: snoozed');
 
         # Another device (no cookie): offered
-        Injector::inst()->registerService(new CookieJar([]), Cookie_Backend::class);
+        $this->anotherDevice();
         $this->logInAgain($member, $authenticator);
         $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'another device: offered');
     }
@@ -187,7 +185,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $this->assertSame(400, $this->get('Security/passkeyofferdevicehaspasskey')->getStatusCode(), 'POST only');
         $response = $this->post('Security/passkeyofferdevicehaspasskey', []);
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
-        $this->assertContains((string) $member->ID, explode(',', (string) Cookie::get(self::DEVICE_COOKIE)));
+        $this->assertContains((string) $member->ID, explode(',', (string) $this->deviceCookie()));
         $this->assertNull(Member::get()->byID($member->ID)->PasskeyOfferSnoozedUntil, 'nothing per member');
     }
 
@@ -197,7 +195,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $member->write();
         $this->logInAs($member);
         $this->post('Security/passkeyofferdevicehaspasskey', []);
-        $this->assertEmpty(Cookie::get(self::DEVICE_COOKIE));
+        $this->assertEmpty($this->deviceCookie());
     }
 
     /**
@@ -211,7 +209,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
         $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
         $this->assertEqualsWithDelta(DBDatetime::now()->getTimestamp() + 30 * 86400, $snoozed->getTimestamp(), 60);
-        $this->assertEmpty(Cookie::get(self::DEVICE_COOKIE));
+        $this->assertEmpty($this->deviceCookie());
     }
 
     /**
@@ -228,6 +226,31 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
     }
 
+    /**
+     * The device cookie as the test browser holds it: FunctionalTest's TestSession keeps its own cookie
+     * jar across requests (Director::test() registers it for each request only), so the test's own
+     * Cookie::get() never sees it.
+     */
+    private function deviceCookie(): ?string
+    {
+        return $this->testSessionCookies()->get(self::DEVICE_COOKIE);
+    }
+
+    /** Another device: the test browser without its cookies (the session stays, as a fresh browser's would not matter here) */
+    private function anotherDevice(): void
+    {
+        $property = new \ReflectionProperty($this->mainSession, 'cookies');
+        $property->setAccessible(true);
+        $property->setValue($this->mainSession, new CookieJar([]));
+    }
+
+    private function testSessionCookies(): Cookie_Backend
+    {
+        $property = new \ReflectionProperty($this->mainSession, 'cookies');
+        $property->setAccessible(true);
+        return $property->getValue($this->mainSession);
+    }
+
     /** Log out and sign in again with the password and the passkey as the MFA step */
     private function logInAgain(Member $member, SoftAuthenticator $authenticator): void
     {
@@ -241,7 +264,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
     /**
      * The offer page for a member who has a passkey: variant C's button, help line and text, with the
      * offer's other parts ("Not now", "How it works", "Manage your settings") as for A and B. The copy
-     * awaits mic's approval (PR body).
+     * was approved by mic on 2026-12-17 (266).
      */
     public function testTheOfferPageShowsVariantC()
     {
