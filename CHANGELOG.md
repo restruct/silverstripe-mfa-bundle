@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.15.1 (2026-12-17)
+
+### Fixed
+
+- **The passkey offer after a login without a BackURL** (device check, 2026-12-17). Such a login lands on
+  `Security/login/default`, the signed-in login screen (the framework's `LoginHandler::getReturnReferer()`
+  answers the handler's own link), and 1.15.0 showed no offer there: it came on the next ordinary page,
+  usually "Manage your settings". The offer now follows the login page in every form (`Security`,
+  `Security/login`, `Security/login/<authenticator>`; never the MFA steps below it), in place of the setup
+  prompt and after the login (`offer_after_login`) alike. A member who replaced the setup prompt was
+  otherwise signed in without being asked.
+- **"Manage your settings" on the signed-in login screen opens the profile**, never the offer: a pending
+  offer is cleared when that screen is shown without it (for example a login form loaded by script).
+- **Layout:** on the signed-in login screen "Manage your settings" has a row of its own, with space between
+  it and the "Log in as someone else" button; same small-link style as on the offer.
+- `PasskeyOfferMiddleware::isLoginPageInPlaceOfPrompt()` is deprecated and no longer used; the middleware
+  asks the new `isLoginLandingPage()`.
+
 ## 1.15.0 (2026-12-15)
 
 ### Changed
