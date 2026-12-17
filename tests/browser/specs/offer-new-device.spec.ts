@@ -186,3 +186,61 @@ test('switched off (offer_on_new_device: false): no offer', async ({ browser, ba
     await expect(other.page.getByText("You're logged in as Passkey.")).toBeVisible();
     await other.done();
 });
+
+// --- "Not now" on variant C snoozes this device, not the member (mic 267, 2026-12-17) ---
+
+/** Signed out on this device: only the session cookie goes, the device's other cookies stay */
+async function signOutKeepingTheDevice(page: Page): Promise<void> {
+    await page.context().clearCookies({ name: /^(PHPSESSID|SECSESSID)$/ });
+}
+
+test('"Not now" on variant C: this device is not asked again, another device still is', async ({ browser, baseURL }) => {
+    const base = onLocalhost(baseURL);
+    const first = await freshVisitor(browser, base);
+    await addVirtualAuthenticator(first.page);
+    const codes = await setUpFirstPasskey(first.page, 'mfab-passkey-18@example.com', base);
+    await first.done();
+
+    const laptop = await freshVisitor(browser, base);
+    await addVirtualAuthenticator(laptop.page);
+    await withoutAutofill(laptop.page);
+    await passwordAndRecoveryCode(laptop.page, 'mfab-passkey-18@example.com', codes[0]);
+    await expect(laptop.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await laptop.page.getByRole('button', { name: 'Not now' }).click();
+    await expect(laptop.page).not.toHaveURL(/passkeyoffer/);
+    await signOutKeepingTheDevice(laptop.page);
+    await passwordAndRecoveryCode(laptop.page, 'mfab-passkey-18@example.com', codes[1]);
+    await laptop.page.goto('/');
+    await expect(laptop.page).not.toHaveURL(/passkeyoffer/);
+    await laptop.done();
+
+    // Another device of the same member: still offered
+    const tablet = await freshVisitor(browser, base);
+    await addVirtualAuthenticator(tablet.page);
+    await withoutAutofill(tablet.page);
+    await passwordAndRecoveryCode(tablet.page, 'mfab-passkey-18@example.com', codes[2]);
+    await expect(tablet.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await expect(tablet.page.getByRole('button', { name: BUTTON_C })).toBeVisible();
+    await tablet.done();
+});
+
+test('a device that turns out to have the passkey is not asked again', async ({ browser, baseURL }) => {
+    const base = onLocalhost(baseURL);
+    const v = await freshVisitor(browser, base);
+    await addVirtualAuthenticator(v.page);
+    await withoutAutofill(v.page);
+    const codes = await setUpFirstPasskey(v.page, 'mfab-passkey-19@example.com', base);
+    await passwordAndRecoveryCode(v.page, 'mfab-passkey-19@example.com', codes[0]);
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: BUTTON_C }).click();
+    await expect(v.page.locator('[data-passkey-message]')).toHaveText(
+        'This device already has a passkey for this site. Choose "Not now" to continue.'
+    );
+    // The snooze is set by then (passkey.js posts it with the message); leave without "Not now"
+    await expect.poll(async () => (await v.page.context().cookies()).some((c) => c.name === 'mfab_passkey_offer_snoozed')).toBe(true);
+    await signOutKeepingTheDevice(v.page);
+    await passwordAndRecoveryCode(v.page, 'mfab-passkey-19@example.com', codes[1]);
+    await v.page.goto('/');
+    await expect(v.page).not.toHaveURL(/passkeyoffer/);
+    await v.done();
+});

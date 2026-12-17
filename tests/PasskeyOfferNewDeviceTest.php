@@ -8,9 +8,13 @@ use Restruct\MFABundle\Passkey\PasskeyLogin;
 use Restruct\MFABundle\Passkey\PasskeyService;
 use Restruct\MFABundle\Service\BackupCodeIssuer;
 use Restruct\MFABundle\Tests\Stub\SoftAuthenticator;
+use SilverStripe\Control\Cookie;
+use SilverStripe\Control\Cookie_Backend;
+use SilverStripe\Control\CookieJar;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
@@ -114,6 +118,120 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $this->verifyWithPasskey($member, $authenticator);
         $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'control: signed in');
         $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
+    }
+
+    /**
+     * The device cookie that snoozes variant C (mic 267, 2026-12-17)
+     */
+    private const DEVICE_COOKIE = 'mfab_passkey_offer_snoozed';
+
+    /**
+     * mic 267 (2026-12-17): "Not now" on variant C snoozes it on this device only, with a cookie for
+     * offer_snooze_days; nothing per member. Another device of the same member still gets it.
+     */
+    public function testNotNowOnVariantCSnoozesThisDeviceOnly()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('newdevice-device@example.test');
+        $this->passwordLogin('newdevice-device@example.test');
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'control: offered');
+
+        $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
+        $this->assertNull(Member::get()->byID($member->ID)->PasskeyOfferSnoozedUntil, 'nothing per member');
+        $this->assertContains((string) $member->ID, explode(',', (string) Cookie::get(self::DEVICE_COOKIE)), 'the device cookie');
+
+        # The same device: not offered
+        $this->logInAgain($member, $authenticator);
+        $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'this device: snoozed');
+
+        # Another device (no cookie): offered
+        Injector::inst()->registerService(new CookieJar([]), Cookie_Backend::class);
+        $this->logInAgain($member, $authenticator);
+        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'another device: offered');
+    }
+
+    /**
+     * The cookie names the member: another member with a passkey on the same device still gets C.
+     */
+    public function testTheDeviceSnoozeIsForThatMember()
+    {
+        [$first, $firstKey] = $this->memberWithPasskey('newdevice-first@example.test');
+        $this->passwordLogin('newdevice-first@example.test');
+        $this->verifyWithPasskey($first, $firstKey);
+        $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
+
+        [$second, $secondKey] = $this->memberWithPasskey('newdevice-second@example.test');
+        $this->logOut();
+        $this->session()->clear(PasskeyOfferMiddleware::SESSION_OFFER);
+        $this->passwordLogin('newdevice-second@example.test');
+        $this->verifyWithPasskey($second, $secondKey);
+        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
+    }
+
+    /**
+     * When adding fails because this device holds one of the member's passkeys (the browser's
+     * InvalidStateError), passkey.js posts here: the device demonstrably has one, so C is snoozed on it
+     * as "Not now" would (mic 267). The offer page carries the URL.
+     */
+    public function testAnAddThatFindsAPasskeyOnThisDeviceSnoozesIt()
+    {
+        [$member] = $this->memberWithPasskey('newdevice-exists@example.test');
+        $this->logInAs($member);
+        $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
+        $this->assertStringContainsString('data-device-has-passkey-url="', $body);
+
+        $this->assertSame(400, $this->get('Security/passkeyofferdevicehaspasskey')->getStatusCode(), 'POST only');
+        $response = $this->post('Security/passkeyofferdevicehaspasskey', []);
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertContains((string) $member->ID, explode(',', (string) Cookie::get(self::DEVICE_COOKIE)));
+        $this->assertNull(Member::get()->byID($member->ID)->PasskeyOfferSnoozedUntil, 'nothing per member');
+    }
+
+    public function testAMemberWithoutAPasskeyGetsNoDeviceSnooze()
+    {
+        $member = Member::create(['Email' => 'newdevice-nopasskey@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $this->post('Security/passkeyofferdevicehaspasskey', []);
+        $this->assertEmpty(Cookie::get(self::DEVICE_COOKIE));
+    }
+
+    /**
+     * Variants A and B keep their 30-day snooze per member (offer_snooze_days), and set no device cookie.
+     */
+    public function testNotNowOnVariantAOrBStillSnoozesTheMemberForThirtyDays()
+    {
+        $member = Member::create(['Email' => 'newdevice-a@example.test', 'FirstName' => 'Test']);
+        $member->write();
+        $this->logInAs($member);
+        $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
+        $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
+        $this->assertEqualsWithDelta(DBDatetime::now()->getTimestamp() + 30 * 86400, $snoozed->getTimestamp(), 60);
+        $this->assertEmpty(Cookie::get(self::DEVICE_COOKIE));
+    }
+
+    /**
+     * A 30-day snooze from "Not now" on variant A or B, before the member had a passkey, does not hold
+     * back C: C's snooze is the device's.
+     */
+    public function testASnoozeFromVariantAOrBDoesNotHoldBackC()
+    {
+        [$member, $authenticator] = $this->memberWithPasskey('newdevice-oldsnooze@example.test');
+        $member->PasskeyOfferSnoozedUntil = DBDatetime::create()->setValue(DBDatetime::now()->getTimestamp() + 86400)->getValue();
+        $member->write();
+        $this->passwordLogin('newdevice-oldsnooze@example.test');
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
+    }
+
+    /** Log out and sign in again with the password and the passkey as the MFA step */
+    private function logInAgain(Member $member, SoftAuthenticator $authenticator): void
+    {
+        $this->logOut();
+        $this->session()->clear(PasskeyOfferMiddleware::SESSION_OFFER);
+        $this->passwordLogin($member->Email);
+        $this->verifyWithPasskey($member, $authenticator);
+        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'control: signed in');
     }
 
     /**
