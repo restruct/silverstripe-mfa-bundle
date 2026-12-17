@@ -569,7 +569,9 @@ test('the offer in the approved layout (v4): button first, no heading, "Not now"
     const parts = [
         form.getByRole('button', { name: 'Set up a passkey' }),
         form.getByText("Next time, sign in with your fingerprint, face or device PIN. It's faster and safer than a password and a code."),
-        form.getByText("You can still use your password, but you'll also need your passkey. You'll get recovery codes in case you lose your device."),
+        // form.getByText("You can still use your password, but you'll also need your passkey. You'll get recovery codes in case you lose your device."),
+        // Variant A changed on purpose in 1.16.0 (mic's decision 17 of 2026-12-17)
+        form.getByText("If you sign in with your password, you'll also need your passkey. You'll get recovery codes in case you lose your device."),
         form.getByRole('button', { name: 'Not now' }),
         form.getByRole('heading', { name: 'How it works' }),
         form.getByText('Your device checks your fingerprint, face or PIN. This site never receives or stores any of them.'),
