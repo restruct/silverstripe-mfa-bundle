@@ -28,7 +28,7 @@
      <% end_if %>>
     <button type="button" class="btn btn-primary passkey-offer__setup" data-passkey-register-button>
         <%-- Variant C (mic's item 19): the member has a passkey already, this one is for this device.
-             Copy approved by mic on 2026-12-17 (266) --%>
+             Copy proposed 2026-12-17, awaiting mic's approval --%>
         <% if $OnNewDevice %>
             <%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_BUTTON 'Add a passkey on this device' %>
         <% else %>
@@ -39,7 +39,7 @@
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
     <% if $OnNewDevice %>
     <%-- Variant C: why this offer comes to a member who has a passkey, then that nothing else changes
-         (in place of A's and B's lines). Copy approved by mic on 2026-12-17 (266) --%>
+         (in place of A's and B's lines). Copy proposed 2026-12-17, awaiting mic's approval --%>
     <p class="passkey-offer__help"><%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_INTRO 'You signed in with your password, so this device may not have your passkey yet. Add one to sign in here with your fingerprint, face or device PIN.' %></p>
     <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_TEXT 'Your other passkeys keep working. If this device already has one, choose "Not now".' %></p>
     <% else %>

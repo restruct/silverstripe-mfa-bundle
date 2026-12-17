@@ -23,8 +23,7 @@ use SilverStripe\Security\MemberAuthenticator\LoginHandler;
  * - when they do have one (variant C, "Add a passkey on this device", PasskeyLogin.offer_on_new_device),
  *   the same: a password login by such a member hints that this device has none. The MFA step may have
  *   been done with a passkey (on this device, or a phone through the browser's QR code: the server sees
- *   the same assertion), which does not change that it was a password login. Its "Not now" is for that
- *   login only (PasskeyLogin.offer_new_device_snooze_days, 0 by default; mic 266, 2026-12-17);
+ *   the same assertion), which does not change that it was a password login. Same snooze;
  * - when this login showed no MFA setup prompt because the offer replaces it (1.15, the bundle's
  *   EnforcementManager::offersPasskeyInsteadOfSetupPrompt()), always shows the offer and marks the
  *   session with the member's ID, so the offer's "Not now" is upstream's "Setup later" and it can open
@@ -75,18 +74,14 @@ class PasskeyLoginHandlerExtension extends Extension
         }
         # A member who has a passkey that signs in: variant C, unless switched off (the offer page picks
         # the variant itself, from the same check)
-        $newDevice = PasskeyCredentials::forMember($member)->hasLoginCapable();
-        if ($newDevice && !PasskeyLogin::config()->get('offer_on_new_device')) {
+        if (PasskeyCredentials::forMember($member)->hasLoginCapable()
+            && !PasskeyLogin::config()->get('offer_on_new_device')
+        ) {
             return;
         }
-        # "Not now" snoozes A and B for offer_snooze_days; C only with offer_new_device_snooze_days above 0
-        # (by default its "Not now" is for that login only, mic 266 of 2026-12-17, so an earlier snooze of
-        # A or B does not hold it back either)
-        if (!$newDevice || PasskeyLogin::newDeviceSnoozeSeconds() > 0) {
-            $snoozed = $member->dbObject('PasskeyOfferSnoozedUntil');
-            if ($snoozed->getValue() && $snoozed->getTimestamp() > DBDatetime::now()->getTimestamp()) {
-                return;
-            }
+        $snoozed = $member->dbObject('PasskeyOfferSnoozedUntil');
+        if ($snoozed->getValue() && $snoozed->getTimestamp() > DBDatetime::now()->getTimestamp()) {
+            return;
         }
         $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
     }

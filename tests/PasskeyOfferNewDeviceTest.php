@@ -95,7 +95,6 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
     /**
      * "Not now" on variant C is the same snooze as on A and B: PasskeyOfferSnoozedUntil, per member, for
      * PasskeyLogin.offer_snooze_days.
-     * Since mic 266 (2026-12-17): no longer; for this login only (PasskeyLogin.offer_new_device_snooze_days 0).
      */
     public function testNotNowSnoozesIt()
     {
@@ -106,9 +105,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
 
         $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
         $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
-        // $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
-        # Changed on purpose (mic 266, 2026-12-17): "Not now" on C is for this login only, nothing is stored
-        $this->assertNull($snoozed->getValue(), 'not snoozed: this login only');
+        $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
 
         # The next password login: not offered while snoozed
         $this->logOut();
@@ -116,85 +113,13 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $this->passwordLogin('newdevice-snooze@example.test');
         $this->verifyWithPasskey($member, $authenticator);
         $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'control: signed in');
-        // $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
-        # Changed on purpose (mic 266, 2026-12-17): the next password login offers C again
-        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'offered again');
-    }
-
-    /**
-     * mic 266 (2026-12-17): "Not now" on variant C is for this login only. Nothing is stored, and the
-     * next password login (on any device) may offer C again.
-     */
-    public function testNotNowOnVariantCIsForThisLoginOnly()
-    {
-        $this->assertSame(0, Config::inst()->get(PasskeyLogin::class, 'offer_new_device_snooze_days'), 'default: this login only');
-        [$member, $authenticator] = $this->memberWithPasskey('newdevice-session@example.test');
-        $this->passwordLogin('newdevice-session@example.test');
-        $this->verifyWithPasskey($member, $authenticator);
-        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'control: offered');
-
-        $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
-        $this->assertNull(Member::get()->byID($member->ID)->PasskeyOfferSnoozedUntil, 'nothing stored');
-
-        $this->logOut();
-        $this->session()->clear(PasskeyOfferMiddleware::SESSION_OFFER);
-        $this->passwordLogin('newdevice-session@example.test');
-        $this->verifyWithPasskey($member, $authenticator);
-        $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'control: signed in');
-        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'offered again at the next login');
-    }
-
-    /**
-     * A 30-day snooze from "Not now" on variant A or B, before the member had a passkey, does not hold
-     * back C: C has its own (by default no) snooze.
-     */
-    public function testASnoozeFromVariantAOrBDoesNotHoldBackC()
-    {
-        [$member, $authenticator] = $this->memberWithPasskey('newdevice-oldsnooze@example.test');
-        $member->PasskeyOfferSnoozedUntil = DBDatetime::create()->setValue(DBDatetime::now()->getTimestamp() + 86400)->getValue();
-        $member->write();
-        $this->passwordLogin('newdevice-oldsnooze@example.test');
-        $this->verifyWithPasskey($member, $authenticator);
-        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
-    }
-
-    /**
-     * offer_new_device_snooze_days above 0: "Not now" on C snoozes it for that many days, as on A and B.
-     */
-    public function testAPositiveSnoozeForVariantCIsKept()
-    {
-        Config::modify()->set(PasskeyLogin::class, 'offer_new_device_snooze_days', 7);
-        [$member, $authenticator] = $this->memberWithPasskey('newdevice-days@example.test');
-        $this->passwordLogin('newdevice-days@example.test');
-        $this->verifyWithPasskey($member, $authenticator);
-        $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
-        $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
-        $this->assertEqualsWithDelta(DBDatetime::now()->getTimestamp() + 7 * 86400, $snoozed->getTimestamp(), 60);
-
-        $this->logOut();
-        $this->session()->clear(PasskeyOfferMiddleware::SESSION_OFFER);
-        $this->passwordLogin('newdevice-days@example.test');
-        $this->verifyWithPasskey($member, $authenticator);
-        $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'snoozed');
-    }
-
-    /**
-     * Variants A and B keep their 30-day snooze (offer_snooze_days).
-     */
-    public function testNotNowOnVariantAOrBStillSnoozesForThirtyDays()
-    {
-        $member = Member::create(['Email' => 'newdevice-a@example.test', 'FirstName' => 'Test']);
-        $member->write();
-        $this->logInAs($member);
-        $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
-        $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
-        $this->assertEqualsWithDelta(DBDatetime::now()->getTimestamp() + 30 * 86400, $snoozed->getTimestamp(), 60);
+        $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
     }
 
     /**
      * The offer page for a member who has a passkey: variant C's button, help line and text, with the
      * offer's other parts ("Not now", "How it works", "Manage your settings") as for A and B. The copy
-     * was approved by mic on 2026-12-17 (266).
+     * awaits mic's approval (PR body).
      */
     public function testTheOfferPageShowsVariantC()
     {
