@@ -1,5 +1,57 @@
 # Changelog
 
+## 1.16.0 (2026-12-17)
+
+mic's decisions on the passkey UI review of 2026-12-17.
+
+### Changed
+
+- **Behaviour change: "Use an authenticator app instead" opens the authenticator app's setup** (decision
+  16). On the passkey offer that replaces upstream's setup prompt, the link now lands on the authenticator
+  app's registration (QR code and secret), not on upstream's introduction ("Add extra security to your
+  account", "Get started", "Setup later") and its list of methods. The label stays ("Use an authenticator
+  app instead", nl "Liever een authenticator-app gebruiken"). Where the site cannot use the authenticator
+  app (no `SS_MFA_SECRET_KEY`, or TOTP not in `MethodRegistry.methods`) the link is no longer shown; a
+  stale offer form posted anyway gets upstream's screen as it is.
+- **How the authenticator link works.** `passkeyofferothermethod` sets up upstream's MFA screen as before
+  and redirects to it with `?register=totp`. A new extension on upstream's
+  `SilverStripe\MFA\Authenticator\LoginHandler`, `MFARegisterMethodExtension` (the framework's
+  `afterCallActionHandler` hook, on the `mfa` action only), then adds `client/dist/js/mfa-register-method.js`,
+  but only when the parameter names a method the site has and can use, other than the backup method.
+  Upstream's React app has no URL or option to start on a method: it starts its `mfaRegister` reducer on
+  the introduction screen and builds its store from `Injector.reducer.getAll()`. The script registers an
+  Injector transformation of that reducer (react-injector's documented customisation point): on the
+  app's `SET_AVAILABLE_METHODS`, while it still shows the introduction with no method chosen, it selects
+  the requested method and moves to its registration screen, as "Get started" plus the method's tile
+  would. From there everything is upstream's: the method's component, "Back" to the method list, the
+  recovery codes, the server-side checks on every registration request. No upstream bundle, template or
+  endpoint is replaced. Same on Silverstripe 5 (mfa 5.x) and 6 (mfa 6.x).
+- **The offer's copy, variant A** (decision 17), for a member without a second factor: "If you sign in
+  with your password, you'll also need your passkey. You'll get recovery codes in case you lose your
+  device." (nl "Als je inlogt met je wachtwoord, heb je ook je passkey nodig. Je krijgt herstelcodes voor
+  als je je apparaat kwijtraakt."). Variant B is unchanged.
+- **The offer's layout:** "Set up a passkey", the benefit line, the password line, "Use an authenticator
+  app instead", "Not now", then "How it works" and "Manage your settings" (which stays). Both lines 14px
+  on 20px in the form's text colour, 8px apart; 16px around the two choices; the link centred with a
+  44px tap area; "Not now" a full-width neutral outline (the form's text colour and the fields' border).
+- **The sign-in helper:** "No passkey yet?" in medium weight, the rest regular, left aligned, 14px on
+  20px, 8px under the button and 16px before the divider. Same text and lang string (`NO_PASSKEY_YET`,
+  split after its first question mark).
+- **The signed-in login screen** ("You're logged in as ..."): as wide as the login card, the name line
+  semibold 18px on 24px and wrapping long names, "Manage your settings" at body size, "Log in as someone
+  else" an outline button (login-forms' secondary button tokens). The framework's own strings are kept.
+- login-forms' tokens where they exist (`--spacing-field-content`, `--sizing-content-width`,
+  `--color-form-text`, `--color-field-border`, the secondary button colours); type sizes and the 16px
+  spacing in px, as login-forms has no tokens for them and its root size is 13px.
+
+### Tests
+
+- Browser fixture: the `mfab-browser-locale` cookie shows the Security pages in another locale; the
+  Dutch offer is checked at 320px wide. Four more seeded members for the new specs.
+- Changed on purpose, old assertions kept commented: the authenticator-app spec no longer clicks "Get
+  started"; "Manage your settings" on the signed-in screen is no longer smaller than the button; variant
+  A's text in `PasskeyEndpointTest`.
+
 ## 1.15.1 (2026-12-17)
 
 ### Fixed

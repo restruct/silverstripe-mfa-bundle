@@ -244,6 +244,34 @@ composer require restruct/silverstripe-mfa-bundle
 Then add `SS_MFA_SECRET_KEY` to `.env` ([section 1](#1-set-encryption-key-required)) and run
 `dev/build`. That's it. MFA is enforced with a 6-month grace period out of the box.
 
+### Upgrading to 1.16: the authenticator-app link opens its setup
+
+**Behaviour change.** On the passkey offer that replaces upstream's setup prompt, **"Use an authenticator
+app instead" now opens the authenticator app's setup straight away** (its QR code), not upstream's
+introduction ("Add extra security to your account", "Get started", "Setup later") with its list of
+methods. "Back" on that screen still leads to upstream's list, and the recovery codes follow as before.
+Where the site cannot use the authenticator app (no `SS_MFA_SECRET_KEY`, or TOTP left out of
+`MethodRegistry.methods`) the offer no longer shows the link; the member still has "Set up a passkey"
+and "Not now".
+
+How, in upstream terms: the link sends the member to upstream's MFA screen with `?register=totp`. A new
+extension on `SilverStripe\MFA\Authenticator\LoginHandler` (`MFARegisterMethodExtension`, its
+`afterCallActionHandler` hook) adds one small script there, `client/dist/js/mfa-register-method.js`,
+only when that parameter names a method the site has and can use. The script registers an Injector
+transformation of upstream's `mfaRegister` Redux reducer (the documented way to customise another
+module's React state): when the app has loaded the methods and still shows its introduction, it opens
+that method's registration, as "Get started" and the method's tile would. Upstream's React bundle,
+templates and endpoints are not replaced; every registration request is checked by upstream as before.
+New dependency on upstream internals: that reducer's action type and screen numbers; a change there
+shows up in the browser tests (`ui-review.spec.ts`), and the screen then falls back to upstream's
+introduction.
+
+1.16 also changes the offer's copy and layout (mic's passkey UI review, 2026-12-17): the line for a
+member without a second factor reads "If you sign in with your password, you'll also need your passkey.
+You'll get recovery codes in case you lose your device."; the authenticator-app link sits above "Not
+now"; the sign-in helper and the signed-in login screen follow the same type scale. Nothing to run: no
+schema change.
+
 ### Upgrading to 1.15: the passkey offer instead of the setup prompt
 
 **Behaviour change.** A member without a second factor who may still skip setting one up (the grace
@@ -681,7 +709,9 @@ repeats that hint.
     `HasSkippedMFARegistration`, runs upstream's `onSkipRegistration` hook and asks again at the next
     login, as upstream's prompt does. No 30-day snooze here.
   - **"Use an authenticator app instead"** opens upstream's own setup screen for the member, with every
-    method it offers and its "Setup later", for a member whose device cannot store a passkey. Like
+    method it offers and its "Setup later", for a member whose device cannot store a passkey. Since
+    1.16 that screen opens on the authenticator app's setup, not on upstream's introduction ("Upgrading
+    to 1.16" above), and the link is only there where the site can use the authenticator app. Like
     "Set up a passkey" it works within `fresh_login_minutes` of the password login: upstream's screen
     needs sudo mode, which the bundle starts for it only on that fresh password, as upstream starts it
     at login, and upstream ends it once the setup is complete or skipped.
@@ -695,7 +725,8 @@ repeats that hint.
   - Switch it off with `PasskeyLogin.offer_replaces_setup_prompt: false`.
 - **The offer's layout.** Since 1.14.1 it opens with the "Set up a passkey" button (no
   heading above it), then a help line, a line on what the password login does afterwards, "Not now",
-  "How it works" in two lines, and "Manage your settings". The line on the password login: for a member
+  "How it works" in two lines, and "Manage your settings". Since 1.16 "Use an authenticator app instead"
+  (where shown) comes before "Not now", and both lines have one size and colour. The line on the password login: for a member
   without a second factor yet (only where a site limits MFA to CMS users again), that it will also need
   the passkey and that recovery codes come with it; for a member who has one (an authenticator app, a
   security key), that their usual second step still works. Recovery codes alone do not count as a
@@ -811,7 +842,8 @@ What it does with the bundle's default:
   shows (upstream requires them with the first method). Members with a method get the MFA step as
   before (section 9). **Since 1.15, while the member may still skip it** (the grace period), and their
   browser can use passkeys, the passkey offer replaces that prompt: "Set up a passkey" (with recovery
-  codes), "Not now" (upstream's "Setup later") or "Use an authenticator app instead" (upstream's screen)
+  codes), "Not now" (upstream's "Setup later") or "Use an authenticator app instead" (the authenticator
+  app's setup on upstream's screen)
   ([section 8](#8-sign-in-with-a-passkey-on-by-default)). Where setting up is mandatory, upstream's
   screen stays.
 - **The skip rules are upstream's, and "MFA Required" now covers every member**
