@@ -95,6 +95,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
     /**
      * "Not now" on variant C is the same snooze as on A and B: PasskeyOfferSnoozedUntil, per member, for
      * PasskeyLogin.offer_snooze_days.
+     * Since mic 266 (2026-12-17): no longer; for this login only (PasskeyLogin.offer_new_device_snooze_days 0).
      */
     public function testNotNowSnoozesIt()
     {
@@ -105,7 +106,9 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
 
         $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
         $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
-        $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
+        // $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
+        # Changed on purpose (mic 266, 2026-12-17): "Not now" on C is for this login only, nothing is stored
+        $this->assertNull($snoozed->getValue(), 'not snoozed: this login only');
 
         # The next password login: not offered while snoozed
         $this->logOut();
@@ -113,7 +116,9 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
         $this->passwordLogin('newdevice-snooze@example.test');
         $this->verifyWithPasskey($member, $authenticator);
         $this->assertSame((int) $member->ID, (int) $this->session()->get('loggedInAs'), 'control: signed in');
-        $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
+        // $this->assertNull($this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER));
+        # Changed on purpose (mic 266, 2026-12-17): the next password login offers C again
+        $this->assertTrue((bool) $this->session()->get(PasskeyOfferMiddleware::SESSION_OFFER), 'offered again');
     }
 
     /**

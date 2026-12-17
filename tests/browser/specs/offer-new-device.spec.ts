@@ -80,7 +80,7 @@ async function passwordAndRecoveryCode(page: Page, email: string, code: string):
     await expect(page).not.toHaveURL(/\/Security\/login\/default\/mfa/);
 }
 
-test('a password login on another device offers a passkey on this one; "Not now" snoozes it', async ({ browser, baseURL }) => {
+test('a password login on another device offers a passkey on this one; "Not now" is for this login only', async ({ browser, baseURL }) => {
     const base = onLocalhost(baseURL);
     const first = await freshVisitor(browser, base);
     await addVirtualAuthenticator(first.page);
@@ -105,8 +105,12 @@ test('a password login on another device offers a passkey on this one; "Not now"
     await expect(other.page).not.toHaveURL(/passkeyoffer/);
     await other.page.context().clearCookies();
     await passwordAndRecoveryCode(other.page, 'mfab-passkey-13@example.com', codes[1]);
-    await other.page.goto('/');
-    await expect(other.page).not.toHaveURL(/passkeyoffer/);
+    // await other.page.goto('/');
+    // await expect(other.page).not.toHaveURL(/passkeyoffer/);
+    // Changed on purpose (mic 266, 2026-12-17): "Not now" on C is for this login only, so the next
+    // password login offers it again
+    await expect(other.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await expect(other.page.getByRole('button', { name: BUTTON_C })).toBeVisible();
     await other.done();
 });
 
