@@ -14,7 +14,10 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    margin: 1.25rem 0 0;
+    /* margin: 1.25rem 0 0; (until 1.15.1) */
+    /* 16px under the helper line (1.16.0, mic's passkey UI review 2026-12-17; px, as login-forms' root
+       size is 13px) */
+    margin: 16px 0 0;
     color: #6c757d;
     font-size: 0.875rem;
 }
@@ -27,10 +30,29 @@
 }
 
 /* "No passkey yet?" under the button: a quiet hint, not an alert */
+/* Until 1.15.1:
 .passkey-login__help {
     margin: 0.5rem 0 0;
     color: #6c757d;
     font-size: 0.875rem;
+}
+*/
+/* Since 1.16.0 (mic, passkey UI review 2026-12-17): the offer's paragraph style (14px on 20px, the form's
+   text colour), left aligned, 8px under the button (login-forms' --spacing-field-content); the opening
+   question medium weight, the rest regular (PasskeyLoginFormExtension::helpParts()) */
+.passkey-login__help {
+    margin: 8px 0 0;
+    margin: var(--spacing-field-content, 8px) 0 0;
+    color: inherit;
+    color: var(--color-form-text, inherit);
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 20px;
+    text-align: left;
+}
+
+.passkey-login__help-lead {
+    font-weight: 500;
 }
 
 .passkey-login__message {
@@ -73,6 +95,52 @@
    (1.15.1, mic's device check 2026-12-17). Same small-link style as on the offer. */
 .passkey-offer__manage--signed-in {
     margin: 0.75rem 0 1.5rem;
+}
+
+/* The signed-in login screen as a whole (1.16.0, mic's passkey UI review 2026-12-17; the form carries
+   .passkey-signed-in, PasskeyLoginFormExtension::markSignedInScreen()). The framework's own strings stay;
+   only their look changes:
+   - the card as wide as the login card: login-forms sizes the card by its content, the 330px of the login
+     fields (--sizing-content-width), and this form has none, so it gets that width itself (never more
+     than the screen);
+   - "You're logged in as ..." semibold 18px on 24px, a long name wrapping anywhere;
+   - "Manage your settings" at body size, not the offer's small link;
+   - "Log in as someone else" an outline button (login-forms' secondary button tokens), not the green one
+     that reads as the next required step. */
+.passkey-signed-in {
+    box-sizing: border-box;
+    width: 330px;
+    width: var(--sizing-content-width, 330px);
+    max-width: 100%;
+}
+
+.passkey-signed-in .message {
+    max-width: 100%;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+}
+
+.passkey-signed-in .passkey-offer__manage--signed-in {
+    font-size: inherit;
+}
+
+.passkey-signed-in [name="action_logout"] {
+    color: #0071c4;
+    color: var(--color-button-secondary-text, #0071c4);
+    background-color: transparent;
+    background-color: var(--color-button-secondary-background, transparent);
+    border: 1px solid currentColor;
+}
+
+.passkey-signed-in [name="action_logout"]:not(:disabled, .disabled):hover,
+.passkey-signed-in [name="action_logout"]:not(:disabled, .disabled):focus {
+    color: #0071c4;
+    color: var(--color-button-secondary-hover-text, #0071c4);
+    background-color: rgba(0, 0, 0, .04);
+    background-color: var(--color-button-secondary-hover-background, rgba(0, 0, 0, .04));
+    border-color: currentColor;
 }
 
 /* Profile list (PasskeyListField) */

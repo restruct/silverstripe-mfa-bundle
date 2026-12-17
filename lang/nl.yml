@@ -125,7 +125,9 @@ nl:
     NEVER_USED: 'Nog niet'
     NONE: 'Je hebt nog geen passkeys. Met een passkey log je in met je vingerafdruk, gezicht of pincode, zonder wachtwoord of code.'
     NO_PASSKEY_YET: 'Nog geen passkey? Log eerst in met je wachtwoord; daarna kun je er een toevoegen.'
-    OFFER_BACKUP_NO_SECOND_FACTOR: 'Je kunt je wachtwoord blijven gebruiken, maar dan heb je ook je passkey nodig. Je krijgt herstelcodes voor als je je apparaat kwijtraakt.'
+    # Until 1.15.1; variant A as approved by mic on 2026-12-17 (decision 17) below
+    # OFFER_BACKUP_NO_SECOND_FACTOR: 'Je kunt je wachtwoord blijven gebruiken, maar dan heb je ook je passkey nodig. Je krijgt herstelcodes voor als je je apparaat kwijtraakt.'
+    OFFER_BACKUP_NO_SECOND_FACTOR: 'Als je inlogt met je wachtwoord, heb je ook je passkey nodig. Je krijgt herstelcodes voor als je je apparaat kwijtraakt.'
     OFFER_BACKUP_SECOND_FACTOR: 'Je kunt nog steeds inloggen met je wachtwoord en je gebruikelijke tweede stap.'
     OFFER_EXPIRED: 'Deze pagina is verlopen. Je kunt nog steeds een passkey toevoegen via je profiel, nadat je je wachtwoord hebt bevestigd.'
     OFFER_EXPIRED_LINK: 'Naar je profiel'

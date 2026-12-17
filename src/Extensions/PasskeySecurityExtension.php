@@ -45,7 +45,8 @@ use SilverStripe\View\Requirements;
  *   member's passkeys (signed in, and in sudo mode or just after a password login);
  * - passkeyoffer / passkeyoffersnooze: the offer to set up a passkey, shown once after a password login;
  * - passkeyofferothermethod: from the offer that replaced upstream's MFA setup prompt (1.15), upstream's
- *   registration for another method (an authenticator app).
+ *   registration for another method (an authenticator app); since 1.16.0 straight on the authenticator
+ *   app's registration (MFARegisterMethodExtension).
  *
  * Every POST needs the form's SecurityID. Everything answers 404 while PasskeyLogin::isAvailable() is
  * false.
@@ -252,6 +253,9 @@ class PasskeySecurityExtension extends Extension
                     # In place of upstream's setup prompt (1.15): "Use an authenticator app instead", to
                     # upstream's registration, for a member without a passkey-capable device
                     'ReplacesPrompt' => $this->replacesPrompt($request->getSession(), $member),
+                    # ... only where the site has the authenticator app and can use it (1.16.0): the link
+                    # opens its registration straight away, and without it there is nothing to open
+                    'HasAuthenticatorApp' => MFARegisterMethodExtension::authenticatorAppMethod() !== null,
                     'OtherMethodLink' => $owner->Link('passkeyofferothermethod'),
                     # In PHP, not <%t %> in the attribute: the text has double quotes (ATT escapes them)
                     'MsgFailed' => _t(
@@ -343,6 +347,11 @@ class PasskeySecurityExtension extends Extension
      * upstream's own registration screen (Security/login/default/mfa), with every method it offers and
      * its "Setup later", for the signed-in member.
      *
+     * Since 1.16.0 (mic's decision 16, 2026-12-17) that screen opens on the authenticator app's
+     * registration, not on upstream's introduction: ?register=totp, which MFARegisterMethodExtension turns
+     * into the small script that tells upstream's React app so. Where the site has no usable authenticator
+     * app the offer has no link; a form posted all the same gets upstream's screen as it is.
+     *
      * It sets up what upstream's doLogin() sets up before that screen: a store for the member, sudo mode
      * (upstream's mfa() action requires it; its doPerformLogin() ends it once the registration is complete
      * or skipped), and the BackURL. Only for the member whose prompt this login replaced, while they have
@@ -376,7 +385,14 @@ class PasskeySecurityExtension extends Extension
         $session->set(MFALoginHandler::SESSION_KEY . '.additionalData', ['BackURL' => $backURL]);
         $session->clear(MFALoginHandler::SESSION_KEY . '.mustLogin');
 
-        return $owner->redirect($handler->Link('mfa'));
+        // return $owner->redirect($handler->Link('mfa'));
+        # Straight on the authenticator app's registration (1.16.0), where the site has it
+        $method = MFARegisterMethodExtension::authenticatorAppMethod();
+        $link = $handler->Link('mfa');
+        if ($method) {
+            $link = Controller::join_links($link, '?' . MFARegisterMethodExtension::PARAM . '=' . urlencode($method->getURLSegment()));
+        }
+        return $owner->redirect($link);
     }
 
     /**

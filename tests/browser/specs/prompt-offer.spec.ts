@@ -111,9 +111,12 @@ test('"Use an authenticator app instead" reaches upstream\'s registration and co
     // Upstream's MFA screen, as its setup prompt shows it
     await expect(v.page).toHaveURL(/\/Security\/login\/default\/mfa/);
     const app = v.page.locator('#mfa-app');
-    await app.getByRole('button', { name: 'Get started' }).click();
-    await v.page.locator('.mfa-method-tile').filter({ hasText: /authenticator app/i }).click();
-    await app.getByRole('button', { name: 'Next' }).click();
+    // await app.getByRole('button', { name: 'Get started' }).click();
+    // await v.page.locator('.mfa-method-tile').filter({ hasText: /authenticator app/i }).click();
+    // await app.getByRole('button', { name: 'Next' }).click();
+    // Changed on purpose in 1.16.0 (mic's decision 16 of 2026-12-17): the link opens the authenticator app's
+    // registration straight away, without upstream's introduction and list of methods (ui-review.spec.ts)
+    await expect(app.locator('.mfa-totp__scan-code svg')).toBeVisible();
     const secret = (await app.getByText(/^[A-Z2-7]{4}( [A-Z2-7]{4})+$/).innerText()).trim();
     await app.getByRole('button', { name: 'Next' }).click();
     await v.page.locator('#totp-code').fill(await freshTotp(secret));
@@ -236,6 +239,9 @@ test('the signed-in login screen: "Manage your settings" on a row of its own, cl
     expect(gap, 'vertical space between the link and the button').toBeGreaterThanOrEqual(12);
     // The offer's small-link style: smaller than the button's text
     const size = async (loc: typeof link) => parseFloat(await loc.evaluate((el) => getComputedStyle(el).fontSize));
-    expect(await size(link), 'small link').toBeLessThan(await size(button));
+    // expect(await size(link), 'small link').toBeLessThan(await size(button));
+    // Changed on purpose in 1.16.0 (mic's passkey UI review decisions of 2026-12-17): on the signed-in screen
+    // "Manage your settings" is at body size, no longer the offer's small link; no larger than the button
+    expect(await size(link), 'body size, not larger than the button').toBeLessThanOrEqual(await size(button));
     await v.done();
 });

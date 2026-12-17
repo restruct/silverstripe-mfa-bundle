@@ -9,6 +9,7 @@
 }
 
 /* The help line (small) and the A/B line, between the button and "Not now" */
+/* Until 1.15.1:
 .passkey-offer__help {
     margin: 0.5rem 0 0;
     color: #6c757d;
@@ -18,26 +19,74 @@
 .passkey-offer__text {
     margin: 0.75rem 0 0;
 }
+*/
+/* Since 1.16.0 (mic, passkey UI review 2026-12-17): the benefit line and the password-consequence line
+   one size and colour, 14px on 20px (login-forms has no type tokens, and its root size is 13px, so px
+   rather than rem), the form's own text colour, 8px between them and under the button (login-forms'
+   --spacing-field-content, 8px). The consequence line stays as readable as the benefit line. */
+.passkey-offer__help,
+.passkey-offer__text {
+    margin: 8px 0 0;
+    margin: var(--spacing-field-content, 8px) 0 0;
+    color: inherit;
+    color: var(--color-form-text, inherit);
+    font-size: 14px;
+    line-height: 20px;
+}
+
+/* The choices (1.16.0): the authenticator-app link, then "Not now", with 16px around the group (no
+   16px token in login-forms: its --spacing-form-controls is 20px) */
+.passkey-offer__choices {
+    margin: 16px 0 0;
+}
 
 /* "Not now": a full-width outline button under the text */
 .passkey-offer__later {
     display: block;
     width: 100%;
-    margin-top: 0.75rem;
+    /* margin-top: 0.75rem; (until 1.15.1, when it came straight after the text) */
+    margin-top: 0;
+}
+
+/* Since 1.16.0 a neutral outline: the form's text colour and the fields' border, so it does not read as
+   a second call to action next to the green button. login-forms' tokens, with fallbacks for a page
+   without that theme. */
+.passkey-offer .passkey-offer__later {
+    color: inherit;
+    color: var(--color-form-text, inherit);
+    background-color: transparent;
+    border: 1px solid #ced4da;
+    border: 1px solid var(--color-field-border, #ced4da);
+}
+
+.passkey-offer .passkey-offer__later:hover,
+.passkey-offer .passkey-offer__later:focus {
+    color: inherit;
+    color: var(--color-form-text, inherit);
+    background-color: rgba(0, 0, 0, .04);
+    background-color: var(--color-button-secondary-hover-background, rgba(0, 0, 0, .04));
+    border-color: currentColor;
 }
 
 /* "Use an authenticator app instead" (only where the offer replaces upstream's MFA setup prompt, 1.15): a
    centred link under "Not now" */
+/* Since 1.16.0 above "Not now", centred, with a tap area of at least 44px high (WCAG 2.5.5) */
 .passkey-offer__other {
     display: block;
     width: 100%;
-    margin-top: 0.25rem;
-    font-size: 0.875rem;
+    /* margin-top: 0.25rem; (until 1.15.1) */
+    margin: 0;
+    min-height: 44px;
+    padding: 12px 8px;
+    text-align: center;
+    font-size: 14px;
+    line-height: 20px;
 }
 
 /* "How it works": a thin divider, a small heading, two lines */
 .passkey-offer__how {
-    margin-top: 1.25rem;
+    /* margin-top: 1.25rem; (until 1.15.1) */
+    margin-top: 16px;
     padding-top: 0.75rem;
     border-top: 1px solid #dee2e6;
     font-size: 0.875rem;
@@ -56,6 +105,7 @@
 /* The width cap passkey.css gives the offer body, for the parts now outside it */
 .passkey-offer__later,
 .passkey-offer__other,
+.passkey-offer__choices,
 .passkey-offer__how,
 .passkey-offer__manage {
     max-width: 330px;

@@ -2,7 +2,10 @@
      button registers one through passkey.js; "Not now" submits the form (passkeyoffersnooze).
      Layout and copy as approved by mic on 2026-12-15 (v4), top to bottom: the button, the error line (only
      on failure), the help line, the A/B line, "Not now", "How it works" with two lines, "Manage your
-     settings". No heading above the button (passkey-offer.css hides the page header). --%>
+     settings". No heading above the button (passkey-offer.css hides the page header).
+     Since 1.16.0 (mic, 2026-12-17, passkey UI review): the authenticator-app link above "Not now", so the
+     order is the button, the benefit line, the A/B line, the link, "Not now", "How it works", "Manage your
+     settings"; both lines one size and colour (passkey-offer.css). --%>
 <div class="passkey-offer__body" data-passkey-offer hidden
      data-options-url="$Link('passkeyregisteroptions').ATT" data-register-url="$Link('passkeyregister').ATT"
      data-back-url="$BackURL.ATT"
@@ -25,27 +28,37 @@
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
     <p class="passkey-offer__help"><%t Restruct\MFABundle\Passkey.OFFER_INTRO "Next time, sign in with your fingerprint, face or device PIN. It's faster and safer than a password and a code." %></p>
     <%-- What the password login does once the passkey exists (mic, 2026-12-15): A for a member without a
-         second factor yet (it will ask for the passkey; recovery codes come with it), B for one who has one --%>
+         second factor yet (it will ask for the passkey; recovery codes come with it), B for one who has one.
+         A's text as approved by mic on 2026-12-17 (decision 17); B unchanged --%>
     <% if $HasSecondFactor %>
         <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_BACKUP_SECOND_FACTOR 'You can still sign in with your password and your usual second step.' %></p>
     <% else %>
-        <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_BACKUP_NO_SECOND_FACTOR "You can still use your password, but you'll also need your passkey. You'll get recovery codes in case you lose your device." %></p>
+        <%-- Until 1.15.1 A read: "You can still use your password, but you'll also need your passkey. You'll get
+             recovery codes in case you lose your device." (kept out of a tag here: the text collector would
+             read a second default for the same key) --%>
+        <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_BACKUP_NO_SECOND_FACTOR "If you sign in with your password, you'll also need your passkey. You'll get recovery codes in case you lose your device." %></p>
     <% end_if %>
 </div>
 <% include Restruct\MFABundle\Passkey\BackupCodes %>
-<%-- Outside the passkey block, so a browser without passkeys can still move on --%>
-<button type="submit" name="action_passkeyoffersnooze" class="btn btn-outline-secondary passkey-offer__later">
-    <%t Restruct\MFABundle\Extensions\PasskeySecurityExtension.NOT_NOW 'Not now' %>
-</button>
+<%-- The choices (1.16.0): the authenticator-app link, then "Not now", in one group with space around it --%>
+<div class="passkey-offer__choices">
 <%-- In place of upstream's MFA setup prompt only (1.15): upstream's registration for another method, so a
      member without a passkey-capable device is not stuck. Outside the passkey block, like "Not now". The
      label awaits mic's approval. --%>
-<% if $ReplacesPrompt %>
+<%-- Label approved by mic on 2026-12-17 (item 15). Since 1.16.0 it opens the authenticator app's
+     registration straight away (decision 16), so it is only there where the site has a usable one
+     ($HasAuthenticatorApp); above "Not now" --%>
+<% if $ReplacesPrompt && $HasAuthenticatorApp %>
     <button type="submit" name="action_passkeyofferothermethod" formaction="$OtherMethodLink.ATT"
             class="btn btn-link passkey-offer__other" data-passkey-offer-other>
         <%t Restruct\MFABundle\Passkey.OFFER_OTHER_METHOD 'Use an authenticator app instead' %>
     </button>
 <% end_if %>
+<%-- Outside the passkey block, so a browser without passkeys can still move on --%>
+<button type="submit" name="action_passkeyoffersnooze" class="btn btn-outline-secondary passkey-offer__later">
+    <%t Restruct\MFABundle\Extensions\PasskeySecurityExtension.NOT_NOW 'Not now' %>
+</button>
+</div>
 <%-- Shown by passkey.js with the passkey block (pointless where the browser has no passkeys) --%>
 <div class="passkey-offer__how" data-passkey-offer-how hidden>
     <h3 class="passkey-offer__how-title"><%t Restruct\MFABundle\Passkey.OFFER_HOW_TITLE 'How it works' %></h3>

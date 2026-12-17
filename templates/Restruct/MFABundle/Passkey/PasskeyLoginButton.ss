@@ -10,7 +10,11 @@
     </button>
     <%-- Always shown: the browser never tells the site there is no passkey, and its "use a saved passkey"
          dialog reads as "passkeys cannot be set up here"; setting one up only happens after a password login --%>
-    <p class="passkey-login__help"><%t Restruct\MFABundle\Passkey.NO_PASSKEY_YET 'No passkey yet? Sign in with your password first; you can add one after that.' %></p>
+    <%-- Until 1.15.1 the line was the lang string NO_PASSKEY_YET as one run of text. Since 1.16.0 (mic, passkey UI
+         review 2026-12-17) its opening question has medium weight: PasskeyLoginFormExtension splits the same
+         translated string after its first question mark, so the text and the translations stay as they are.
+         A translation without one renders whole, as before. --%>
+    <p class="passkey-login__help"><% if $HelpLead %><span class="passkey-login__help-lead">$HelpLead</span> <% end_if %>$HelpRest</p>
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
     <%-- Filled in with "1" by passkey.js where the browser can use passkeys: the server then shows the passkey
          offer instead of upstream's MFA setup prompt to a member who may still skip it (1.15) --%>

@@ -8,6 +8,7 @@ use SilverStripe\Control\Cookie;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\Middleware\HTTPMiddleware;
 use SilverStripe\Core\Config\Config;
+use SilverStripe\i18n\i18n;
 use SilverStripe\MFA\Service\EnforcementManager;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\SiteConfig\SiteConfig;
@@ -28,6 +29,9 @@ use SilverStripe\SiteConfig\SiteConfig;
  * mfab-browser-variant=graceover ends the MFA grace period for that request (MFAGracePeriodExpires
  * yesterday, written and put back after the request; the specs run one at a time), so setting up MFA is
  * mandatory (prompt-offer.spec.ts).
+ *
+ * A third cookie, mfab-browser-locale=<locale> (e.g. nl_NL), sets i18n's locale for that request, so a spec
+ * sees the Security pages in another language (the Dutch copy at the narrowest width, 1.16.0).
  *
  * See MfaBSeed for why this never loads in a real install.
  */
@@ -50,6 +54,11 @@ class MfaBVariantMiddleware implements HTTPMiddleware
         }
         if ($variant === 'profileclosed') {
             Config::modify()->set(CMSProfileController::class, 'required_permission_codes', 'CMS_ACCESS');
+        }
+        # The Security pages in another language, as a site with that default locale shows them
+        $locale = (string) Cookie::get('mfab-browser-locale');
+        if (preg_match('/^[a-z]{2}_[A-Z]{2}$/', $locale)) {
+            i18n::set_locale($locale);
         }
         $offset = (int) Cookie::get('mfab-browser-clock');
         if ($offset > 0) {
