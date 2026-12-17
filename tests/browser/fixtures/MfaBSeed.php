@@ -59,6 +59,8 @@ class MfaBSeed extends DataObject
         'mfab-passkey-9@example.com',
         'mfab-passkey-10@example.com',
         'mfab-passkey-11@example.com',
+        # The offer after a login without BackURL, on the signed-in login screen (1.15.1)
+        'mfab-passkey-12@example.com',
     ];
 
     # Members without CMS access and without a method, for profile.spec.ts: the profile and its passkey list,
@@ -87,6 +89,10 @@ class MfaBSeed extends DataObject
         'mfab-prompt-3@example.com',
         'mfab-prompt-4@example.com',
         'mfab-prompt-5@example.com',
+        # A login without BackURL lands on the signed-in login screen (1.15.1, mic's device check 2026-12-17)
+        'mfab-prompt-6@example.com',
+        'mfab-prompt-7@example.com',
+        'mfab-prompt-8@example.com',
     ];
 
     public function requireDefaultRecords()
