@@ -383,6 +383,19 @@
                     expiry.show();
                     return;
                 }
+                // The browser's InvalidStateError: this authenticator holds one of the member's passkeys
+                // already (the registration's excludeCredentials). Likely on offer variant C, after a
+                // password login on a device that has a passkey: say so, "Not now" is the way on
+                if (error && error.name === 'InvalidStateError' && block.dataset.msgExists) {
+                    showMessage(block, block.dataset.msgExists);
+                    button.disabled = false;
+                    // This device demonstrably has a passkey: snooze the offer on it, as "Not now" does
+                    // (mic 267, 2026-12-17). Not waited for; a failure only means it may be offered again
+                    if (block.dataset.deviceHasPasskeyUrl) {
+                        post(block.dataset.deviceHasPasskeyUrl, block).catch(function () {});
+                    }
+                    return;
+                }
                 showMessage(block, messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed));
                 button.disabled = false;
             });

@@ -44,6 +44,7 @@ use SilverStripe\View\Requirements;
  * - passkeyregisteroptions / passkeyregister / passkeyupdate / passkeyremove: manage the current
  *   member's passkeys (signed in, and in sudo mode or just after a password login);
  * - passkeyoffer / passkeyoffersnooze: the offer to set up a passkey, shown once after a password login;
+ * - passkeyofferdevicehaspasskey: variant C's add found a passkey on this device, snooze it there (1.17);
  * - passkeyofferothermethod: from the offer that replaced upstream's MFA setup prompt (1.15), upstream's
  *   registration for another method (an authenticator app); since 1.16.0 straight on the authenticator
  *   app's registration (MFARegisterMethodExtension).
@@ -93,6 +94,7 @@ class PasskeySecurityExtension extends Extension
         'passkeyoffer',
         'passkeyoffersnooze',
         'passkeyofferothermethod',
+        'passkeyofferdevicehaspasskey',
     ];
 
     public function passkeyloginoptions(HTTPRequest $request): HTTPResponse
@@ -216,6 +218,7 @@ class PasskeySecurityExtension extends Extension
     /**
      * The offer after a password login: "Sign in faster with a passkey", with "Set up a passkey" and
      * "Not now". PasskeyOfferMiddleware sends the member here once, then on to where they were going.
+     * For a member who already has a passkey that signs in, variant C: "Add a passkey on this device".
      */
     public function passkeyoffer(HTTPRequest $request)
     {
@@ -243,6 +246,10 @@ class PasskeySecurityExtension extends Extension
                     # The offer's last paragraph: does the member already have a second factor to sign in
                     # with? Recovery codes alone do not count (they are the fallback of one)
                     'HasSecondFactor' => $this->hasSecondFactor($member),
+                    # Variant C, "Add a passkey on this device" (mic's item 19): the member already has a
+                    # passkey that signs in, so this offer is for the device they signed in on with their
+                    # password; its own button, help line and text in place of A's and B's
+                    'OnNewDevice' => PasskeyCredentials::forMember($member)->hasLoginCapable(),
                     # Seconds until "Set up a passkey" stops working (the fresh window), for passkey.js to
                     # show the "page expired" notice before a click; null in sudo mode (see method)
                     'HasExpiry' => $expiresIn !== null,
@@ -261,6 +268,12 @@ class PasskeySecurityExtension extends Extension
                     'MsgFailed' => _t(
                         'Restruct\\MFABundle\\Passkey.OFFER_FAILED',
                         'We couldn\'t set up your passkey. Try again or choose "Not now".'
+                    ),
+                    # The browser's InvalidStateError: this device holds one of the member's passkeys
+                    # already (variant C; approved by mic on 2026-12-17, 266)
+                    'MsgExists' => _t(
+                        'Restruct\\MFABundle\\Passkey.OFFER_EXISTS',
+                        'This device already has a passkey for this site. Choose "Not now" to continue.'
                     ),
                 ])->renderWith('Restruct\\MFABundle\\Passkey\\PasskeyOffer')),
                 HiddenField::create('BackURL', null, $backURL)
@@ -314,7 +327,8 @@ class PasskeySecurityExtension extends Extension
     }
 
     /**
-     * "Not now" on the offer: do not offer again for PasskeyLogin.offer_snooze_days.
+     * "Not now" on the offer: do not offer again for PasskeyLogin.offer_snooze_days. On variant C ("Add a
+     * passkey on this device") for this device only, with a cookie (mic 267, 2026-12-17).
      *
      * On the offer that replaced upstream's MFA setup prompt (1.15) it is upstream's "Setup later"
      * instead, run by upstream's own code (skipRegistration()): HasSkippedMFARegistration, its
@@ -333,13 +347,42 @@ class PasskeySecurityExtension extends Extension
                 return $handler->skipRegistration($request);
             }
         }
-        if ($member) {
+        // if ($member) {
+        //     $member->PasskeyOfferSnoozedUntil = DBDatetime::create()
+        //         ->setValue(DBDatetime::now()->getTimestamp() + PasskeyLogin::snoozeSeconds())
+        //         ->getValue();
+        //     $member->write();
+        // }
+        if ($member && PasskeyCredentials::forMember($member)->hasLoginCapable()) {
+            # Variant C: this device only, for offer_snooze_days (mic 267, 2026-12-17)
+            PasskeyLogin::snoozeDevice($member);
+        } elseif ($member) {
             $member->PasskeyOfferSnoozedUntil = DBDatetime::create()
                 ->setValue(DBDatetime::now()->getTimestamp() + PasskeyLogin::snoozeSeconds())
                 ->getValue();
             $member->write();
         }
         return $this->getOwner()->redirect($this->safeBackURL((string) $request->postVar('BackURL')));
+    }
+
+    /**
+     * Posted by passkey.js when "Add a passkey on this device" finds that this device already holds one of
+     * the member's passkeys (the browser's InvalidStateError): variant C is snoozed on this device, as its
+     * "Not now" does (mic 267, 2026-12-17). Nothing for a member without a passkey that signs in (there is
+     * no variant C to snooze). JSON, so the page stays where it is with its message.
+     */
+    public function passkeyofferdevicehaspasskey(HTTPRequest $request): HTTPResponse
+    {
+        $this->assertPost($request);
+        $member = Security::getCurrentUser();
+        if (!$member) {
+            $this->getOwner()->httpError(403);
+        }
+        $snoozed = PasskeyCredentials::forMember($member)->hasLoginCapable();
+        if ($snoozed) {
+            PasskeyLogin::snoozeDevice($member);
+        }
+        return $this->json(['snoozed' => $snoozed]);
     }
 
     /**

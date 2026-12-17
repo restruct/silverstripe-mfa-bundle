@@ -698,6 +698,17 @@ repeats that hint.
   of the setup prompt as well as after it. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
   sign them in yet.
+- **"Add a passkey on this device" (offer variant C, since 1.17).** A member who already has a passkey
+  that signs in on its own, but signs in with their password, gets the offer too, with its own button,
+  help line and text. The site cannot know which device holds a passkey, but a password login by such a
+  member hints that this one has none (a passkey that does not sync, a new computer). It comes also when
+  the MFA step of that login was done with a passkey, for example from a phone through the browser's QR
+  code: that was still a password login on this device. A passkey login never shows it. "Not now" snoozes
+  it **on this device only**, for `offer_snooze_days` (30): a cookie, `mfab_passkey_offer_snoozed` (the IDs
+  of the members who chose it there; HttpOnly, Secure over HTTPS, SameSite Lax, path `/`). Another device
+  of the same member still gets it, and an earlier snooze of the offer without a passkey does not hold it
+  back. On a device that does hold one of the member's passkeys, the browser refuses a second one: the
+  offer says so ("Not now" is the way on) and sets the same cookie, so that device is not asked again. Switch it off with `PasskeyLogin.offer_on_new_device: false`.
 - **In place of upstream's MFA setup prompt (since 1.15).** Since 1.14 MFA applies to every member
   ([section 10](#10-mfa-for-every-member-on-by-default)), so a member without any method meets
   upstream's setup prompt after the password. Where that prompt would let them skip ("Setup later":
@@ -776,7 +787,8 @@ To switch it off:
 Restruct\MFABundle\Passkey\PasskeyLogin:
   enabled: false
   # offer_after_login: true      # the offer after a password login
-  # offer_snooze_days: 30        # "Not now" asks again after this
+  # offer_snooze_days: 30        # "Not now" asks again after this (variant C: on that device only)
+  # offer_on_new_device: true    # "Add a passkey on this device" to a member who has one (variant C)
   # offer_replaces_setup_prompt: true  # the offer instead of upstream's setup prompt while it can be skipped (1.15)
   # fresh_login_minutes: 10      # adding a passkey without sudo mode just after a password login
   # signal_credentials: true     # tell the browser which passkeys the site knows (Signal API)
@@ -986,7 +998,8 @@ SilverStripe\Admin\CMSProfileController:
 | `TrustedDevice` | `cookie_name` | `mfa_trusted_device` | Name of the httpOnly cookie |
 | `PasskeyLogin` | `enabled` | true | The passkey button, the passkey list and the offer (only where safe, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyLogin` | `offer_after_login` | true | Offer a passkey once after a password login |
-| `PasskeyLogin` | `offer_snooze_days` | 30 | Days before "Not now" offers again |
+| `PasskeyLogin` | `offer_snooze_days` | 30 | Days before "Not now" offers again (per member; on variant C per device, a cookie) |
+| `PasskeyLogin` | `offer_on_new_device` | true | "Add a passkey on this device" after a password login by a member who has a passkey that signs in (offer variant C, [section 8](#8-sign-in-with-a-passkey-on-by-default)); needs `offer_after_login` |
 | `PasskeyLogin` | `offer_replaces_setup_prompt` | true | The offer instead of upstream's MFA setup prompt while the member may skip it, where the browser can use passkeys (1.15, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |
 | `PasskeyLogin` | `fresh_login_minutes` | 10 | Minutes after a password login in which a passkey can be added without sudo mode (the offer; the profile needs sudo mode) |
 | `PasskeyLogin` | `signal_credentials` | true | Tell the browser which passkeys the site knows (WebAuthn Signal API, [section 8](#8-sign-in-with-a-passkey-on-by-default)) |

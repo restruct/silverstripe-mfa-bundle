@@ -61,6 +61,15 @@ class MfaBSeed extends DataObject
         'mfab-passkey-11@example.com',
         # The offer after a login without BackURL, on the signed-in login screen (1.15.1)
         'mfab-passkey-12@example.com',
+        # Offer variant C, "Add a passkey on this device" (offer-new-device.spec.ts, mic's item 19)
+        'mfab-passkey-13@example.com',
+        'mfab-passkey-14@example.com',
+        'mfab-passkey-15@example.com',
+        'mfab-passkey-16@example.com',
+        'mfab-passkey-17@example.com',
+        # Variant C's "Not now" per device (mic 267, 2026-12-17)
+        'mfab-passkey-18@example.com',
+        'mfab-passkey-19@example.com',
     ];
 
     # Members without CMS access and without a method, for profile.spec.ts: the profile and its passkey list,
