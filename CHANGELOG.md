@@ -50,7 +50,7 @@ mic's decisions on the passkey UI review of 2026-12-17.
   Dutch offer is checked at 320px wide. Four more seeded members for the new specs.
 - Changed on purpose, old assertions kept commented: the authenticator-app spec no longer clicks "Get
   started"; "Manage your settings" on the signed-in screen is no longer smaller than the button; variant
-  A's text in `PasskeyEndpointTest`.
+  A's text in `PasskeyEndpointTest` and in the offer's layout spec (`passkey.spec.ts`).
 
 ## 1.15.1 (2026-12-17)
 
