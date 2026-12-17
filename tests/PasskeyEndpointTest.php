@@ -578,7 +578,9 @@ class PasskeyEndpointTest extends FunctionalTest
             'data-passkey-register-button',
             'data-passkey-message',
             'Next time, sign in with your fingerprint, face or device PIN. It&#039;s faster and safer than a password and a code.',
-            'You can still use your password, but you&#039;ll also need your passkey.',
+            // 'You can still use your password, but you&#039;ll also need your passkey.',
+            # Variant A changed on purpose in 1.16.0 (mic's decision 17 of 2026-12-17)
+            'If you sign in with your password, you&#039;ll also need your passkey.',
             'passkey-offer__later',
             'How it works',
             'Your device checks your fingerprint, face or PIN. This site never receives or stores any of them.',
@@ -642,7 +644,9 @@ class PasskeyEndpointTest extends FunctionalTest
         $this->logInAs($member);
         $body = (string) $this->get('Security/passkeyoffer?BackURL=' . urlencode('/'))->getBody();
         $this->assertStringContainsString('It&#039;s faster and safer than a password and a code.', $this->apostrophes($body));
-        $this->assertStringContainsString('You can still use your password, but you&#039;ll also need your passkey. You&#039;ll get recovery codes in case you lose your device.', $this->apostrophes($body));
+        // $this->assertStringContainsString('You can still use your password, but you&#039;ll also need your passkey. You&#039;ll get recovery codes in case you lose your device.', $this->apostrophes($body));
+        # Variant A changed on purpose in 1.16.0 (mic's decision 17 of 2026-12-17)
+        $this->assertStringContainsString('If you sign in with your password, you&#039;ll also need your passkey. You&#039;ll get recovery codes in case you lose your device.', $this->apostrophes($body));
         $this->assertStringNotContainsString('your usual second step', $body);
     }
 
