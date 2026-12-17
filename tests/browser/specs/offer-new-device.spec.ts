@@ -103,7 +103,10 @@ test('a password login on another device offers a passkey on this one; "Not now"
     // "Not now": on to where the login was going, and the next password login goes straight through
     await other.page.getByRole('button', { name: 'Not now' }).click();
     await expect(other.page).not.toHaveURL(/passkeyoffer/);
-    await other.page.context().clearCookies();
+    // await other.page.context().clearCookies();
+    // Changed on purpose (mic 267, 2026-12-17): the snooze is this device's cookie, so signing out drops
+    // only the session cookie; dropping every cookie is another device (the spec further down)
+    await signOutKeepingTheDevice(other.page);
     await passwordAndRecoveryCode(other.page, 'mfab-passkey-13@example.com', codes[1]);
     await other.page.goto('/');
     await expect(other.page).not.toHaveURL(/passkeyoffer/);

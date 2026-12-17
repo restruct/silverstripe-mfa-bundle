@@ -99,6 +99,7 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
     /**
      * "Not now" on variant C is the same snooze as on A and B: PasskeyOfferSnoozedUntil, per member, for
      * PasskeyLogin.offer_snooze_days.
+     * Since mic 267 (2026-12-17): for offer_snooze_days on this device (a cookie), not per member.
      */
     public function testNotNowSnoozesIt()
     {
@@ -109,9 +110,12 @@ class PasskeyOfferNewDeviceTest extends FunctionalTest
 
         $this->post('Security/passkeyoffersnooze', ['BackURL' => '/']);
         $snoozed = Member::get()->byID($member->ID)->dbObject('PasskeyOfferSnoozedUntil');
-        $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
+        // $this->assertGreaterThan(DBDatetime::now()->getTimestamp(), $snoozed->getTimestamp(), 'snoozed');
+        # Changed on purpose (mic 267, 2026-12-17): "Not now" on C snoozes this device (a cookie), not the member
+        $this->assertNull($snoozed->getValue(), 'nothing per member');
+        $this->assertContains((string) $member->ID, explode(',', (string) Cookie::get(self::DEVICE_COOKIE)), 'this device');
 
-        # The next password login: not offered while snoozed
+        # The next password login on this device: not offered while snoozed
         $this->logOut();
         $this->session()->clear(PasskeyOfferMiddleware::SESSION_OFFER);
         $this->passwordLogin('newdevice-snooze@example.test');
