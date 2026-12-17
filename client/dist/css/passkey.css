@@ -68,6 +68,13 @@
     font-size: 0.875rem;
 }
 
+/* On the signed-in login screen ("You're logged in as ...") the link sits between that line and the
+   "Log in as someone else" button: a row of its own, with space below it so it does not touch the button
+   (1.15.1, mic's device check 2026-12-17). Same small-link style as on the offer. */
+.passkey-offer__manage--signed-in {
+    margin: 0.75rem 0 1.5rem;
+}
+
 /* Profile list (PasskeyListField) */
 .passkey-list__table {
     width: 100%;
