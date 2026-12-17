@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Offer variant C, "Add a passkey on this device"** (mic's item 19, 2026-12-17). After a password login
+  by a member who already has a passkey that signs in on its own, the offer now comes too, with its own
+  button, help line and text (until now `PasskeyLoginHandlerExtension::afterLogin()` skipped such a
+  member). A password login by such a member hints that this device has no passkey (one that does not
+  sync, a new computer). Also when the MFA step of that login used a passkey (from a phone through the
+  browser's QR code, or on this device: the server cannot tell them apart); never after a passkey login.
+  Same offer page, middleware, "Not now" snooze (`offer_snooze_days`, per member) and "Manage your
+  settings". New setting `PasskeyLogin.offer_on_new_device`, on by default. On a device that holds one of
+  the member's passkeys already, the browser refuses a second one (`InvalidStateError`, the registration's
+  `excludeCredentials`), and the offer now says so instead of the general failure message. **The copy is
+  a proposal awaiting mic's approval** (`OFFER_NEW_DEVICE_BUTTON`, `OFFER_NEW_DEVICE_INTRO`,
+  `OFFER_NEW_DEVICE_TEXT`, `OFFER_EXISTS`; en and nl).
+
+### Changed
+
+- **Behaviour change: a member with a passkey is offered one after a password login** (see above), where
+  before they never were. `PasskeyLogin.offer_on_new_device: false` restores the old behaviour. The unit
+  test that pinned the old behaviour changed its expectation on purpose, in its own commit.
+
 ## 1.16.0 (2026-12-17)
 
 mic's decisions on the passkey UI review of 2026-12-17.

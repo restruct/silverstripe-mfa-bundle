@@ -5,12 +5,17 @@
      settings". No heading above the button (passkey-offer.css hides the page header).
      Since 1.16.0 (mic, 2026-12-17, passkey UI review): the authenticator-app link above "Not now", so the
      order is the button, the benefit line, the A/B line, the link, "Not now", "How it works", "Manage your
-     settings"; both lines one size and colour (passkey-offer.css). --%>
+     settings"; both lines one size and colour (passkey-offer.css).
+     Variant C (mic's item 19, 2026-12-17), for a member who already has a passkey that signs in: the same
+     layout, with "Add a passkey on this device" and its own help line and text in place of A's and B's. --%>
 <div class="passkey-offer__body" data-passkey-offer hidden
      data-options-url="$Link('passkeyregisteroptions').ATT" data-register-url="$Link('passkeyregister').ATT"
      data-back-url="$BackURL.ATT"
      data-msg-cancelled="<%t Restruct\MFABundle\Passkey.SETUP_CANCELLED 'Setting up the passkey was cancelled.' %>"
      data-msg-failed="$MsgFailed.ATT"
+     <%-- The browser refused because this authenticator already holds one of the member's passkeys
+          (excludeCredentials): most likely on variant C, after a password login on a device that has one --%>
+     data-msg-exists="$MsgExists.ATT"
      <%-- "This page has expired": seconds left in the fresh-login window (none in sudo mode), and what to
           do then; passkey.js shows it before a click once the window ended, or on the server's "expired" --%>
      <% if $HasExpiry %>data-expires-in="$ExpiresIn"<% end_if %>
@@ -22,10 +27,22 @@
      data-msg-expired="<%t Restruct\MFABundle\Passkey.OFFER_EXPIRED_NO_PROFILE 'This page has expired. Log out and sign in again to set up your passkey.' %>"
      <% end_if %>>
     <button type="button" class="btn btn-primary passkey-offer__setup" data-passkey-register-button>
-        <%t Restruct\MFABundle\Passkey.SET_UP_PASSKEY 'Set up a passkey' %>
+        <%-- Variant C (mic's item 19): the member has a passkey already, this one is for this device.
+             Copy proposed 2026-12-17, awaiting mic's approval --%>
+        <% if $OnNewDevice %>
+            <%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_BUTTON 'Add a passkey on this device' %>
+        <% else %>
+            <%t Restruct\MFABundle\Passkey.SET_UP_PASSKEY 'Set up a passkey' %>
+        <% end_if %>
     </button>
     <%-- The error line, directly under the button, only on failure --%>
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
+    <% if $OnNewDevice %>
+    <%-- Variant C: why this offer comes to a member who has a passkey, then that nothing else changes
+         (in place of A's and B's lines). Copy proposed 2026-12-17, awaiting mic's approval --%>
+    <p class="passkey-offer__help"><%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_INTRO 'You signed in with your password, so this device may not have your passkey yet. Add one to sign in here with your fingerprint, face or device PIN.' %></p>
+    <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_TEXT 'Your other passkeys keep working. If this device already has one, choose "Not now".' %></p>
+    <% else %>
     <p class="passkey-offer__help"><%t Restruct\MFABundle\Passkey.OFFER_INTRO "Next time, sign in with your fingerprint, face or device PIN. It's faster and safer than a password and a code." %></p>
     <%-- What the password login does once the passkey exists (mic, 2026-12-15): A for a member without a
          second factor yet (it will ask for the passkey; recovery codes come with it), B for one who has one.
@@ -37,6 +54,7 @@
              recovery codes in case you lose your device." (kept out of a tag here: the text collector would
              read a second default for the same key) --%>
         <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_BACKUP_NO_SECOND_FACTOR "If you sign in with your password, you'll also need your passkey. You'll get recovery codes in case you lose your device." %></p>
+    <% end_if %>
     <% end_if %>
 </div>
 <% include Restruct\MFABundle\Passkey\BackupCodes %>

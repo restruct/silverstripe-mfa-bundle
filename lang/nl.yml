@@ -129,6 +129,8 @@ nl:
     # OFFER_BACKUP_NO_SECOND_FACTOR: 'Je kunt je wachtwoord blijven gebruiken, maar dan heb je ook je passkey nodig. Je krijgt herstelcodes voor als je je apparaat kwijtraakt.'
     OFFER_BACKUP_NO_SECOND_FACTOR: 'Als je inlogt met je wachtwoord, heb je ook je passkey nodig. Je krijgt herstelcodes voor als je je apparaat kwijtraakt.'
     OFFER_BACKUP_SECOND_FACTOR: 'Je kunt nog steeds inloggen met je wachtwoord en je gebruikelijke tweede stap.'
+    # Offer variant C (mic's item 19): proposed 2026-12-17, awaiting mic's approval
+    OFFER_EXISTS: 'Dit apparaat heeft al een passkey voor deze website. Kies "Nu niet" om verder te gaan.'
     OFFER_EXPIRED: 'Deze pagina is verlopen. Je kunt nog steeds een passkey toevoegen via je profiel, nadat je je wachtwoord hebt bevestigd.'
     OFFER_EXPIRED_LINK: 'Naar je profiel'
     OFFER_EXPIRED_NO_PROFILE: 'Deze pagina is verlopen. Log uit en log opnieuw in om je passkey in te stellen.'
@@ -137,6 +139,10 @@ nl:
     OFFER_HOW_SAVE: 'Je apparaat bewaart de passkey voor deze website. Een nagemaakte inlogpagina kan hem niet gebruiken.'
     OFFER_HOW_TITLE: 'Hoe het werkt'
     OFFER_INTRO: 'Log de volgende keer in met je vingerafdruk, gezicht of de pincode van je apparaat. Dat is sneller en veiliger dan een wachtwoord met een code.'
+    # Offer variant C (mic's item 19): proposed 2026-12-17, awaiting mic's approval
+    OFFER_NEW_DEVICE_BUTTON: 'Passkey toevoegen op dit apparaat'
+    OFFER_NEW_DEVICE_INTRO: 'Je hebt ingelogd met je wachtwoord, dus dit apparaat heeft je passkey misschien nog niet. Voeg er een toe om hier in te loggen met je vingerafdruk, gezicht of de pincode van je apparaat.'
+    OFFER_NEW_DEVICE_TEXT: 'Je andere passkeys blijven werken. Als dit apparaat er al een heeft, kies dan "Nu niet".'
     OFFER_OTHER_METHOD: 'Liever een authenticator-app gebruiken'
     OR_EMAIL_PASSWORD: 'Of gebruik e-mailadres en wachtwoord'
     REMOVE: 'Verwijderen'

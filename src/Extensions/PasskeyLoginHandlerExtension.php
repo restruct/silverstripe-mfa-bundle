@@ -20,6 +20,10 @@ use SilverStripe\Security\MemberAuthenticator\LoginHandler;
  *   (PasskeyLogin.fresh_login_minutes);
  * - when the member has no passkey that can sign in on its own, flags the session for
  *   PasskeyOfferMiddleware to show the offer once, unless they chose "Not now" recently;
+ * - when they do have one (variant C, "Add a passkey on this device", PasskeyLogin.offer_on_new_device),
+ *   the same: a password login by such a member hints that this device has none. The MFA step may have
+ *   been done with a passkey (on this device, or a phone through the browser's QR code: the server sees
+ *   the same assertion), which does not change that it was a password login. Same snooze;
  * - when this login showed no MFA setup prompt because the offer replaces it (1.15, the bundle's
  *   EnforcementManager::offersPasskeyInsteadOfSetupPrompt()), always shows the offer and marks the
  *   session with the member's ID, so the offer's "Not now" is upstream's "Setup later" and it can open
@@ -57,9 +61,21 @@ class PasskeyLoginHandlerExtension extends Extension
         $session->clear(PasskeySecurityExtension::SESSION_REPLACED_PROMPT);
 
         # Not to a member who still has to finish their MFA setup: a passkey could not sign them in yet
+        // if (!PasskeyLogin::config()->get('offer_after_login')
+        //     || PasskeyCredentials::forMember($member)->hasLoginCapable()
+        //     || !PasskeyLogin::passkeySignInAllowed($member)
+        // ) {
+        //     return;
+        // }
         if (!PasskeyLogin::config()->get('offer_after_login')
-            || PasskeyCredentials::forMember($member)->hasLoginCapable()
             || !PasskeyLogin::passkeySignInAllowed($member)
+        ) {
+            return;
+        }
+        # A member who has a passkey that signs in: variant C, unless switched off (the offer page picks
+        # the variant itself, from the same check)
+        if (PasskeyCredentials::forMember($member)->hasLoginCapable()
+            && !PasskeyLogin::config()->get('offer_on_new_device')
         ) {
             return;
         }

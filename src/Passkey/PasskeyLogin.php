@@ -36,7 +36,8 @@ class PasskeyLogin
     private static bool $enabled = true;
 
     /**
-     * Offer a member without a passkey to set one up, once after a password login.
+     * Offer a member without a passkey to set one up, once after a password login (and, with
+     * offer_on_new_device, a member with one to add one on this device).
      *
      * @config
      */
@@ -51,6 +52,19 @@ class PasskeyLogin
      * @config
      */
     private static bool $offer_replaces_setup_prompt = true;
+
+    /**
+     * Offer variant C, "Add a passkey on this device" (mic's item 19, 2026-12-17): offer a member who
+     * already has a passkey that signs in on its own, after a password login, to add one on the device
+     * they just used. The server cannot know which device holds a passkey, but a password login by such
+     * a member hints that this one has none (a passkey that does not sync, a new computer). Also when the
+     * MFA step of that login was done with a passkey (the browser's cross-device QR code looks the same
+     * to the server); never after a passkey login. Same offer page and "Not now" snooze
+     * (offer_snooze_days, per member) as for a member without a passkey. Needs offer_after_login.
+     *
+     * @config
+     */
+    private static bool $offer_on_new_device = true;
 
     /**
      * The login form's field that passkey.js fills in with "1" where the browser can use passkeys.

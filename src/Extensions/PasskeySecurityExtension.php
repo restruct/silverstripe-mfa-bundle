@@ -216,6 +216,7 @@ class PasskeySecurityExtension extends Extension
     /**
      * The offer after a password login: "Sign in faster with a passkey", with "Set up a passkey" and
      * "Not now". PasskeyOfferMiddleware sends the member here once, then on to where they were going.
+     * For a member who already has a passkey that signs in, variant C: "Add a passkey on this device".
      */
     public function passkeyoffer(HTTPRequest $request)
     {
@@ -243,6 +244,10 @@ class PasskeySecurityExtension extends Extension
                     # The offer's last paragraph: does the member already have a second factor to sign in
                     # with? Recovery codes alone do not count (they are the fallback of one)
                     'HasSecondFactor' => $this->hasSecondFactor($member),
+                    # Variant C, "Add a passkey on this device" (mic's item 19): the member already has a
+                    # passkey that signs in, so this offer is for the device they signed in on with their
+                    # password; its own button, help line and text in place of A's and B's
+                    'OnNewDevice' => PasskeyCredentials::forMember($member)->hasLoginCapable(),
                     # Seconds until "Set up a passkey" stops working (the fresh window), for passkey.js to
                     # show the "page expired" notice before a click; null in sudo mode (see method)
                     'HasExpiry' => $expiresIn !== null,
@@ -261,6 +266,12 @@ class PasskeySecurityExtension extends Extension
                     'MsgFailed' => _t(
                         'Restruct\\MFABundle\\Passkey.OFFER_FAILED',
                         'We couldn\'t set up your passkey. Try again or choose "Not now".'
+                    ),
+                    # The browser's InvalidStateError: this device holds one of the member's passkeys
+                    # already (variant C; proposed 2026-12-17, awaiting mic's approval)
+                    'MsgExists' => _t(
+                        'Restruct\\MFABundle\\Passkey.OFFER_EXISTS',
+                        'This device already has a passkey for this site. Choose "Not now" to continue.'
                     ),
                 ])->renderWith('Restruct\\MFABundle\\Passkey\\PasskeyOffer')),
                 HiddenField::create('BackURL', null, $backURL)
