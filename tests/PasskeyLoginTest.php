@@ -364,7 +364,15 @@ class PasskeyLoginTest extends SapphireTest
         $member->write();
         $this->register($member, new SoftAuthenticator());
         $handler->extend('afterLogin', $member);
-        $this->assertNull($this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'has a passkey');
+        // $this->assertNull($this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'has a passkey');
+        # Changed on purpose with offer variant C (mic's item 19, 2026-12-17): a password login by a member
+        # who has a passkey that signs in is offered one on this device (PasskeyOfferNewDeviceTest), unless
+        # PasskeyLogin.offer_on_new_device is off
+        $this->assertTrue((bool) $this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'has a passkey: variant C');
+        $this->session->clear(PasskeyOfferMiddleware::SESSION_OFFER);
+        Config::modify()->set(PasskeyLogin::class, 'offer_on_new_device', false);
+        $handler->extend('afterLogin', $member);
+        $this->assertNull($this->session->get(PasskeyOfferMiddleware::SESSION_OFFER), 'has a passkey, variant C off');
     }
 
     /**
