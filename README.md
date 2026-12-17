@@ -665,7 +665,9 @@ repeats that hint.
   the password reset both ask for the second factor ([section 9](#9-mfa-for-members-without-cms-access)).
   A member who already has recovery codes never gets a second set this way.
 - **Offered once after a password login** to a member without a passkey that can sign in on its own,
-  on the first page after the login. "Not now" asks again after 30 days. Not offered to a member who
+  on the first page after the login. That includes the signed-in login screen: a login without a
+  BackURL lands there (`Security/login/default`), and since 1.15.1 the offer comes there too, in place
+  of the setup prompt as well as after it. "Not now" asks again after 30 days. Not offered to a member who
   still has to finish their MFA setup (for example the backup codes), because a passkey could not
   sign them in yet.
 - **In place of upstream's MFA setup prompt (since 1.15).** Since 1.14 MFA applies to every member
@@ -921,7 +923,9 @@ login form follows, and signing in again lands on the signed-in login screen wit
 settings" back to the profile (since 1.14.1; it was the 403 page before).
 
 **"Manage your settings"** links to the profile from the passkey offer and, since 1.14.1, from the
-signed-in login screen (`Security/login`: "You're logged in as ...").
+signed-in login screen (`Security/login`: "You're logged in as ..."). There it has a row of its own
+above the "Log in as someone else" button, and since 1.15.1 it always opens the profile: a passkey offer
+that was not shown at the login no longer waits for that click.
 
 **To close it again**, set upstream's value in your project's YAML; the passkey offer and the signed-in
 login screen then show no "Manage your settings" link (admin URLs still go to the signed-in login

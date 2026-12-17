@@ -166,3 +166,76 @@ test('a browser without passkeys gets upstream\'s setup prompt, with "Setup late
     await expect(v.page.locator('#mfa-app').getByRole('button', { name: 'Setup later' })).toBeVisible();
     await v.done();
 });
+
+// --- A login WITHOUT BackURL (1.15.1, mic's device check 2026-12-17). The framework then lands on its own
+// login handler's URL, Security/login/default: the signed-in login screen. The specs above log in with a
+// BackURL, which is why 1.15.0 passed them and showed no offer there.
+
+/** Log in from the plain login page, with no BackURL anywhere */
+async function passwordLoginWithoutBackURL(page: Page, email: string): Promise<void> {
+    await page.goto('/Security/login');
+    await page.locator('input[name="Email"]').fill(email);
+    await page.locator('input[name="Password"]').fill(PASSWORD);
+    await page.locator('[name="action_doLogin"]').click();
+}
+
+test('a login without BackURL: the offer right away, then the signed-in login screen', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await withoutAutofill(v.page);
+
+    await passwordLoginWithoutBackURL(v.page, 'mfab-prompt-6@example.com');
+    await expectOffer(v.page);
+    await v.page.getByRole('button', { name: 'Not now' }).click();
+    await expect(v.page).toHaveURL(/\/Security\/login\/default$/);
+    await expect(v.page.getByText("You're logged in as Prompt.")).toBeVisible();
+    await v.done();
+});
+
+test('"Manage your settings" on the signed-in login screen opens the profile, never the offer', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await withoutAutofill(v.page);
+
+    await passwordLoginWithoutBackURL(v.page, 'mfab-prompt-7@example.com');
+    await v.page.waitForLoadState();
+    // Whether the offer came at the landing is the spec above; this one only needs past it, so it also
+    // shows what 1.15.0 did when the offer did not come: it waited, and took the click to the profile
+    if (/\/Security\/passkeyoffer/.test(v.page.url())) {
+        await v.page.getByRole('button', { name: 'Not now' }).click();
+    }
+    await expect(v.page.getByText("You're logged in as Prompt.")).toBeVisible();
+
+    await v.page.getByRole('link', { name: 'Manage your settings' }).click();
+    await expect(v.page).toHaveURL(/\/admin\/myprofile/);
+    await expect(v.page).not.toHaveURL(/passkeyoffer/);
+    await v.done();
+});
+
+test('the signed-in login screen: "Manage your settings" on a row of its own, clear of the button', async ({ browser, baseURL }) => {
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await withoutAutofill(v.page);
+
+    await passwordLoginWithoutBackURL(v.page, 'mfab-prompt-8@example.com');
+    await v.page.waitForLoadState();
+    if (/\/Security\/passkeyoffer/.test(v.page.url())) {
+        await v.page.getByRole('button', { name: 'Not now' }).click();
+    }
+    await expect(v.page.getByText("You're logged in as Prompt.")).toBeVisible();
+
+    const link = v.page.getByRole('link', { name: 'Manage your settings' });
+    const button = v.page.getByRole('button', { name: 'Log in as someone else' });
+    await expect(link).toBeVisible();
+    await expect(button).toBeVisible();
+    const l = await link.boundingBox();
+    const b = await button.boundingBox();
+    expect(l && b, 'both laid out').toBeTruthy();
+    // Its own row: entirely above or below the button, with at least 12px between them
+    const gap = Math.max(b!.y - (l!.y + l!.height), l!.y - (b!.y + b!.height));
+    expect(gap, 'vertical space between the link and the button').toBeGreaterThanOrEqual(12);
+    // The offer's small-link style: smaller than the button's text
+    const size = async (loc: typeof link) => parseFloat(await loc.evaluate((el) => getComputedStyle(el).fontSize));
+    expect(await size(link), 'small link').toBeLessThan(await size(button));
+    await v.done();
+});

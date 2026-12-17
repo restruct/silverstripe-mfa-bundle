@@ -26,6 +26,12 @@ use SilverStripe\Security\Security;
  * One Security page does count where the offer replaces upstream's MFA setup prompt (1.15): the login
  * page itself, where a login without a BackURL lands (the framework goes back to the referring page).
  * Without it, that member would be signed in without being asked at all.
+ *
+ * Since 1.15.1 (mic's device check, 2026-12-17) that is the login page in every form, for the offer after
+ * the login (offer_after_login) as well: a login without a BackURL does not go back to the referring page
+ * but to the login handler's own URL, Security/login/default (the framework's LoginHandler::getReturnReferer()
+ * answers its Link()), the signed-in login screen. 1.15.0 let that URL through, so the offer came only on
+ * the next ordinary page, typically "Manage your settings" in place of the profile.
  */
 class PasskeyOfferMiddleware implements HTTPMiddleware
 {
@@ -39,7 +45,8 @@ class PasskeyOfferMiddleware implements HTTPMiddleware
             || !$request->isGET()
             || $request->isAjax()
             || !str_contains((string) $request->getHeader('Accept'), 'text/html')
-            || ($this->isSecurityURL($request) && !$this->isLoginPageInPlaceOfPrompt($request))
+            # The login page is where a login may land; every other Security URL keeps the offer pending
+            || ($this->isSecurityURL($request) && !$this->isLoginLandingPage($request))
         ) {
             return $delegate($request);
         }
@@ -56,8 +63,28 @@ class PasskeyOfferMiddleware implements HTTPMiddleware
     }
 
     /**
+     * The login page in every form a login may land on: Security, Security/login, and an authenticator's
+     * own login URL (Security/login/default, where a login without a BackURL goes: the signed-in login
+     * screen). For the offer in place of upstream's setup prompt and for the offer after the login alike
+     * (1.15.1). The MFA steps (Security/login/default/mfa...), the offer, logging out, changing the password
+     * and every other Security action stay untouched.
+     */
+    protected function isLoginLandingPage(HTTPRequest $request): bool
+    {
+        $security = strtolower(trim(Director::makeRelative(Security::singleton()->Link()), '/'));
+        $url = strtolower(trim($request->getURL(), '/'));
+        # One segment after "login" at most: the authenticator's name ("default"), never its sub-actions
+        return $url === $security
+            || $url === $security . '/login'
+            || (bool) preg_match('#^' . preg_quote($security . '/login/', '#') . '[^/]+$#', $url);
+    }
+
+    /**
      * The login page (Security, Security/login) while the offer stands in for upstream's setup prompt:
      * the MFA steps, the offer, logging out and every other Security action stay untouched.
+     *
+     * @deprecated 1.15.1 Not used by the bundle any more: process() asks isLoginLandingPage(), which also
+     *             counts Security/login/default and the offer after the login. Kept for subclasses.
      */
     protected function isLoginPageInPlaceOfPrompt(HTTPRequest $request): bool
     {

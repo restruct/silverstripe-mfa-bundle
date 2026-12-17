@@ -660,3 +660,22 @@ test('the offer left open past its window shows the notice when the tab is visib
     expect(asked, 'no server request for it').toBe(0);
     await v.done();
 });
+
+test('a login without BackURL lands on the signed-in login screen and the offer comes there (offer_after_login)', async ({ browser, baseURL }) => {
+    // 1.15.1, mic's device check 2026-12-17: the framework lands a login without BackURL on
+    // Security/login/default; 1.15.0 showed the offer only on the next ordinary page
+    const v = await freshVisitor(browser, onLocalhost(baseURL));
+    await addVirtualAuthenticator(v.page);
+    await withoutAutofill(v.page);
+    await cmsUsersOnly(v.page, onLocalhost(baseURL));
+
+    await v.page.goto('/Security/login');
+    await v.page.locator('input[name="Email"]').fill('mfab-passkey-12@example.com');
+    await v.page.locator('input[name="Password"]').fill(PASSWORD);
+    await v.page.locator('[name="action_doLogin"]').click();
+    await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+    await v.page.getByRole('button', { name: 'Not now' }).click();
+    await expect(v.page).toHaveURL(/\/Security\/login\/default$/);
+    await expect(v.page.getByText("You're logged in as Passkey.")).toBeVisible();
+    await v.done();
+});
