@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.17.0 (2026-12-17)
 
 ### Added
 
@@ -10,18 +10,27 @@
   member). A password login by such a member hints that this device has no passkey (one that does not
   sync, a new computer). Also when the MFA step of that login used a passkey (from a phone through the
   browser's QR code, or on this device: the server cannot tell them apart); never after a passkey login.
-  Same offer page, middleware, "Not now" snooze (`offer_snooze_days`, per member) and "Manage your
-  settings". New setting `PasskeyLogin.offer_on_new_device`, on by default. On a device that holds one of
+  Same offer page, middleware and "Manage your settings". New setting `PasskeyLogin.offer_on_new_device`,
+  on by default.
+- **"Not now" on variant C snoozes this device, not the member** (mic 267, 2026-12-17): a cookie,
+  `mfab_passkey_offer_snoozed`, for `offer_snooze_days` (30), holding the IDs of the members who chose it
+  there (at most 20). Another device of the same member still gets the offer. The same cookie is set when
+  "Add a passkey on this device" finds that the device already holds one of the member's passkeys (new
+  endpoint `Security/passkeyofferdevicehaspasskey`, posted by passkey.js). HttpOnly, Secure over HTTPS,
+  SameSite Lax (the framework's default), path `/`; it only holds back a suggestion. An earlier 30-day
+  snooze from variant A or B does not hold back C. Variants A and B keep their per-member 30-day snooze
+  (`PasskeyOfferSnoozedUntil`), unchanged. On a device that holds one of
   the member's passkeys already, the browser refuses a second one (`InvalidStateError`, the registration's
-  `excludeCredentials`), and the offer now says so instead of the general failure message. **The copy is
-  a proposal awaiting mic's approval** (`OFFER_NEW_DEVICE_BUTTON`, `OFFER_NEW_DEVICE_INTRO`,
-  `OFFER_NEW_DEVICE_TEXT`, `OFFER_EXISTS`; en and nl).
+  `excludeCredentials`), and the offer now says so instead of the general failure message. Copy approved
+  by mic on 2026-12-17 (266): `OFFER_NEW_DEVICE_BUTTON`, `OFFER_NEW_DEVICE_INTRO`, `OFFER_NEW_DEVICE_TEXT`,
+  `OFFER_EXISTS`, en and nl.
 
 ### Changed
 
 - **Behaviour change: a member with a passkey is offered one after a password login** (see above), where
   before they never were. `PasskeyLogin.offer_on_new_device: false` restores the old behaviour. The unit
-  test that pinned the old behaviour changed its expectation on purpose, in its own commit.
+  test that pinned the old behaviour changed its expectation on purpose, in its own commit; so did the
+  variant C tests that pinned its first, per-member "Not now" (mic 267).
 
 ## 1.16.0 (2026-12-17)
 

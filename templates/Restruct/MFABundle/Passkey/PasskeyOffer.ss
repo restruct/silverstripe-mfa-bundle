@@ -16,6 +16,8 @@
      <%-- The browser refused because this authenticator already holds one of the member's passkeys
           (excludeCredentials): most likely on variant C, after a password login on a device that has one --%>
      data-msg-exists="$MsgExists.ATT"
+     <%-- ... and then snoozes variant C on this device (mic 267, 2026-12-17) --%>
+     data-device-has-passkey-url="$Link('passkeyofferdevicehaspasskey').ATT"
      <%-- "This page has expired": seconds left in the fresh-login window (none in sudo mode), and what to
           do then; passkey.js shows it before a click once the window ended, or on the server's "expired" --%>
      <% if $HasExpiry %>data-expires-in="$ExpiresIn"<% end_if %>
@@ -28,7 +30,7 @@
      <% end_if %>>
     <button type="button" class="btn btn-primary passkey-offer__setup" data-passkey-register-button>
         <%-- Variant C (mic's item 19): the member has a passkey already, this one is for this device.
-             Copy proposed 2026-12-17, awaiting mic's approval --%>
+             Copy approved by mic on 2026-12-17 (266) --%>
         <% if $OnNewDevice %>
             <%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_BUTTON 'Add a passkey on this device' %>
         <% else %>
@@ -39,7 +41,7 @@
     <p class="passkey-login__message" data-passkey-message role="alert" hidden></p>
     <% if $OnNewDevice %>
     <%-- Variant C: why this offer comes to a member who has a passkey, then that nothing else changes
-         (in place of A's and B's lines). Copy proposed 2026-12-17, awaiting mic's approval --%>
+         (in place of A's and B's lines). Copy approved by mic on 2026-12-17 (266) --%>
     <p class="passkey-offer__help"><%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_INTRO 'You signed in with your password, so this device may not have your passkey yet. Add one to sign in here with your fingerprint, face or device PIN.' %></p>
     <p class="passkey-offer__text"><%t Restruct\MFABundle\Passkey.OFFER_NEW_DEVICE_TEXT 'Your other passkeys keep working. If this device already has one, choose "Not now".' %></p>
     <% else %>

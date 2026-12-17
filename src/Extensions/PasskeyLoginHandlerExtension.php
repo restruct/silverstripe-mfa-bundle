@@ -23,7 +23,8 @@ use SilverStripe\Security\MemberAuthenticator\LoginHandler;
  * - when they do have one (variant C, "Add a passkey on this device", PasskeyLogin.offer_on_new_device),
  *   the same: a password login by such a member hints that this device has none. The MFA step may have
  *   been done with a passkey (on this device, or a phone through the browser's QR code: the server sees
- *   the same assertion), which does not change that it was a password login. Same snooze;
+ *   the same assertion), which does not change that it was a password login. Its "Not now" snoozes this
+ *   device (a cookie, PasskeyLogin::snoozeDevice(); mic 267, 2026-12-17), not the member;
  * - when this login showed no MFA setup prompt because the offer replaces it (1.15, the bundle's
  *   EnforcementManager::offersPasskeyInsteadOfSetupPrompt()), always shows the offer and marks the
  *   session with the member's ID, so the offer's "Not now" is upstream's "Setup later" and it can open
@@ -74,14 +75,27 @@ class PasskeyLoginHandlerExtension extends Extension
         }
         # A member who has a passkey that signs in: variant C, unless switched off (the offer page picks
         # the variant itself, from the same check)
-        if (PasskeyCredentials::forMember($member)->hasLoginCapable()
-            && !PasskeyLogin::config()->get('offer_on_new_device')
-        ) {
-            return;
-        }
-        $snoozed = $member->dbObject('PasskeyOfferSnoozedUntil');
-        if ($snoozed->getValue() && $snoozed->getTimestamp() > DBDatetime::now()->getTimestamp()) {
-            return;
+        // if (PasskeyCredentials::forMember($member)->hasLoginCapable()
+        //     && !PasskeyLogin::config()->get('offer_on_new_device')
+        // ) {
+        //     return;
+        // }
+        // $snoozed = $member->dbObject('PasskeyOfferSnoozedUntil');
+        // if ($snoozed->getValue() && $snoozed->getTimestamp() > DBDatetime::now()->getTimestamp()) {
+        //     return;
+        // }
+        if (PasskeyCredentials::forMember($member)->hasLoginCapable()) {
+            # Variant C's "Not now" snoozes this device (its cookie), not the member, so an earlier snooze
+            # of A or B does not hold it back and another device still gets it (mic 267, 2026-12-17)
+            if (!PasskeyLogin::config()->get('offer_on_new_device') || PasskeyLogin::isDeviceSnoozed($member)) {
+                return;
+            }
+        } else {
+            # A and B: "Not now" snoozes the member for offer_snooze_days
+            $snoozed = $member->dbObject('PasskeyOfferSnoozedUntil');
+            if ($snoozed->getValue() && $snoozed->getTimestamp() > DBDatetime::now()->getTimestamp()) {
+                return;
+            }
         }
         $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
     }

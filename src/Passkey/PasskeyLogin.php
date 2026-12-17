@@ -6,6 +6,7 @@ namespace Restruct\MFABundle\Passkey;
 
 use Composer\InstalledVersions;
 use Composer\Semver\VersionParser;
+use SilverStripe\Control\Cookie;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
@@ -59,12 +60,27 @@ class PasskeyLogin
      * they just used. The server cannot know which device holds a passkey, but a password login by such
      * a member hints that this one has none (a passkey that does not sync, a new computer). Also when the
      * MFA step of that login was done with a passkey (the browser's cross-device QR code looks the same
-     * to the server); never after a passkey login. Same offer page and "Not now" snooze
-     * (offer_snooze_days, per member) as for a member without a passkey. Needs offer_after_login.
+     * to the server); never after a passkey login. Same offer page as for a member without a passkey.
+     * Its "Not now" snoozes this device, not the member (mic 267, 2026-12-17): a cookie for
+     * offer_snooze_days (DEVICE_SNOOZE_COOKIE), so another device of the member still gets it. Needs
+     * offer_after_login.
      *
      * @config
      */
     private static bool $offer_on_new_device = true;
+
+    /**
+     * The cookie that snoozes offer variant C on one device (mic 267, 2026-12-17): the IDs of the members
+     * who chose "Not now" there, or whose "Add a passkey on this device" found one already. It only holds
+     * back a suggestion, so it carries no security weight; HttpOnly, Secure over HTTPS, SameSite from
+     * the framework's default (Lax), path /.
+     */
+    public const DEVICE_SNOOZE_COOKIE = 'mfab_passkey_offer_snoozed';
+
+    /**
+     * At most this many member IDs in the device cookie (a shared computer); the oldest go first.
+     */
+    public const DEVICE_SNOOZE_MAX_MEMBERS = 20;
 
     /**
      * The login form's field that passkey.js fills in with "1" where the browser can use passkeys.
@@ -207,6 +223,38 @@ class PasskeyLogin
     public static function snoozeSeconds(): int
     {
         return max(0, (int) static::config()->get('offer_snooze_days')) * 86400;
+    }
+
+    /**
+     * Whether this device (its cookie) has variant C snoozed for the member.
+     */
+    public static function isDeviceSnoozed(Member $member): bool
+    {
+        return in_array((int) $member->ID, static::deviceSnoozedMemberIDs(), true);
+    }
+
+    /**
+     * Snooze variant C for the member on this device, for offer_snooze_days (none when that is 0).
+     */
+    public static function snoozeDevice(Member $member): void
+    {
+        $days = max(0, (int) static::config()->get('offer_snooze_days'));
+        if (!$days || !$member->ID) {
+            return;
+        }
+        $ids = array_values(array_diff(static::deviceSnoozedMemberIDs(), [(int) $member->ID]));
+        $ids[] = (int) $member->ID;
+        $ids = array_slice($ids, -static::DEVICE_SNOOZE_MAX_MEMBERS);
+        Cookie::set(static::DEVICE_SNOOZE_COOKIE, implode(',', $ids), $days, '/', null, Director::is_https(), true);
+    }
+
+    /**
+     * @return int[]
+     */
+    protected static function deviceSnoozedMemberIDs(): array
+    {
+        $ids = array_map('intval', explode(',', (string) Cookie::get(static::DEVICE_SNOOZE_COOKIE)));
+        return array_values(array_filter($ids, fn (int $id) => $id > 0));
     }
 
     public static function freshLoginSeconds(): int
