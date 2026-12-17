@@ -185,6 +185,9 @@ class PasskeyOfferReplacesPromptTest extends FunctionalTest
      * A login that lands on the login page itself (no BackURL: the framework goes back to the referring
      * page, Security/login) must still show the offer in place of the prompt, or the member is signed in
      * without being asked at all. The MFA steps, the offer and logging out stay untouched.
+     *
+     * Correction (1.15.1): without a BackURL the framework lands on the login handler's own URL,
+     * Security/login/default (LoginHandler::getReturnReferer()); PasskeyOfferLoginLandingTest covers that URL.
      */
     public function testTheOfferAlsoFollowsALoginThatLandsOnTheLoginPage(): void
     {
@@ -210,9 +213,16 @@ class PasskeyOfferReplacesPromptTest extends FunctionalTest
         $this->assertStringContainsString('passkeyoffer', (string) $response->getHeader('Location'));
 
         # The offer of before 1.15 (no prompt replaced) keeps leaving the Security pages alone
+        // $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
+        // $session->clear(PasskeySecurityExtension::SESSION_REPLACED_PROMPT);
+        // $this->assertSame('page', $middleware->process($request('Security/login'), $next)->getBody());
+        # Changed on purpose in 1.15.1 (mic's device check, 2026-12-17): the offer after the login (no prompt
+        # replaced) also comes on the login page, where a login may land; the other Security pages stay alone
         $session->set(PasskeyOfferMiddleware::SESSION_OFFER, true);
         $session->clear(PasskeySecurityExtension::SESSION_REPLACED_PROMPT);
-        $this->assertSame('page', $middleware->process($request('Security/login'), $next)->getBody());
+        $response = $middleware->process($request('Security/login'), $next);
+        $this->assertSame(302, $response->getStatusCode(), 'the login page, the offer after the login');
+        $this->assertStringContainsString('passkeyoffer', (string) $response->getHeader('Location'));
     }
 
     // --- "Not now" is upstream's "Setup later"
