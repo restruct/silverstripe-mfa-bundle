@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.2 (2026-12-23)
+
+### Fixed
+
+- **A failed passkey attempt is readable in dark mode.** Its message ("That passkey could not be used to
+  sign in", "We couldn't set up your passkey") was the same dark red in both modes: 1.1:1 on the dark
+  sign-in note, 1.5:1 on the offer's dark card. Its lightness now follows login-forms' text colour, so it
+  is a light red in dark mode (WCAG AA) and practically the same red as before in light mode. A browser
+  without relative CSS colours keeps the old red.
+
 ## 1.17.1 (2026-12-23)
 
 ### Changed

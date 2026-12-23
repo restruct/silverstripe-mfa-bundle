@@ -101,6 +101,20 @@
     color: #b02a37;
 }
 
+/* The same error red in dark mode (1.17.2, mic 2026-12-23): the fixed #b02a37 above was 1.1:1 on the dark
+   note and 1.5:1 on the dark card. Hue 21 is #b02a37's; the lightness follows the form's text colour, which
+   login-forms' darkmode.css turns from dark to white. So the red goes along without this file having to
+   know whether dark mode is on (a site can switch it off): #b02a37 to the eye on light (6.1:1), a light red
+   on dark (4.5:1 or more, measured by tests/browser/specs/sign-in-note.spec.ts).
+   In @supports, not as a second declaration in the rules above: a value with var() is only checked once
+   it is used, so an older browser would drop to the inherited colour instead of to #b02a37. */
+@supports (color: oklch(from red calc(l * 0.5) c h)) {
+    .passkey-login__message,
+    .passkey-login .passkey-login__message:not(.passkey-login__message--note) {
+        color: oklch(from var(--color-form-text, #43536d) calc(0.68 * l + 0.203) calc(0.231 - 0.151 * l) 21);
+    }
+}
+
 .passkey-offer .btn-toolbar,
 .passkey-offer .Actions {
     margin-top: 0.75rem;
