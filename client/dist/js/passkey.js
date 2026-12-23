@@ -124,13 +124,16 @@
         return (error && error.fromServer && error.message) || failed;
     }
 
-    function showMessage(block, text) {
+    // note: the message is a hint rather than an error (the person closed the browser's passkey dialog);
+    // passkey.css then shows it in the login block's note style instead of the error colour (1.17.1)
+    function showMessage(block, text, note) {
         var message = block.querySelector('[data-passkey-message]');
         if (!message) {
             return;
         }
         message.textContent = text || '';
         message.hidden = !text;
+        message.classList.toggle('passkey-login__message--note', Boolean(text && note));
     }
 
     // --- WebAuthn Signal API ------------------------------------------------------------------------
@@ -248,7 +251,12 @@
             if (error && error.name === 'AbortError') {
                 return;
             }
-            showMessage(block, messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed));
+            showMessage(
+                block,
+                messageFor(error, block.dataset.msgCancelled, block.dataset.msgFailed),
+                // Closing the dialog: the "cancelled" message, which repeats the hint, as a note
+                Boolean(error && error.name === 'NotAllowedError')
+            );
             if (button) {
                 button.disabled = false;
             }
