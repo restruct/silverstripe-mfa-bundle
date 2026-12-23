@@ -299,3 +299,42 @@ test('without the login-forms theme (no login-branding look): still a grey note 
     expectNoteLook(n, 'the note without login-forms');
     await v.done();
 });
+
+// mic 2026-12-23 (1.17.2): the error colour is readable in dark mode too. It was one fixed dark red for
+// both modes: 1.1:1 on the dark note, 1.5:1 on the dark card (the offer has no box around its message).
+
+for (const colorScheme of ['light', 'dark'] as const) {
+    test(`a failed attempt in ${colorScheme} mode is a red at AA contrast, on the sign-in screen and the offer`, async ({ browser, baseURL }) => {
+        const v = await freshVisitor(browser, onLocalhost(baseURL));
+        await v.page.emulateMedia({ colorScheme });
+        await withEmptyAuthenticator(v.page);
+        // A browser that refuses with an error of its own (not the person closing the dialog)
+        await v.page.addInitScript(() => {
+            const refuse = () => Promise.reject(new DOMException('refused', 'NotSupportedError'));
+            navigator.credentials.get = refuse;
+            navigator.credentials.create = refuse;
+        });
+        const message = v.page.locator('[data-passkey-message]');
+
+        await v.page.goto('/Security/login');
+        await v.page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+        await expect(message).toHaveText('That passkey could not be used to sign in. Try again, or use your email and password.');
+        const signIn = await note(message);
+
+        await v.page.locator('input[name="Email"]').fill('mfab-prompt-13@example.com');
+        await v.page.locator('input[name="Password"]').fill('Browser-Test-Pass-123!');
+        await v.page.locator('[name="action_doLogin"]').click();
+        await expect(v.page).toHaveURL(/\/Security\/passkeyoffer/);
+        await v.page.getByRole('button', { name: 'Set up a passkey' }).click();
+        await expect(message).toHaveText('We couldn\'t set up your passkey. Try again or choose "Not now".');
+        const offer = await note(message);
+
+        for (const [label, n] of [['sign-in', signIn], ['offer', offer]] as const) {
+            console.log(`failed message (${colorScheme}, ${label}): ${JSON.stringify(n)}`);
+            expect.soft(n.contrast, `${label}: WCAG AA contrast`).toBeGreaterThanOrEqual(4.5);
+            expect.soft(n.text[0], `${label}: a red, more red than green`).toBeGreaterThan(n.text[1] + 50);
+            expect.soft(n.text[0], `${label}: a red, more red than blue`).toBeGreaterThan(n.text[2] + 50);
+        }
+        await v.done();
+    });
+}
