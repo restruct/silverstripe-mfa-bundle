@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.17.1 (2026-12-23)
+
+### Changed
+
+- **The sign-in "No passkey yet?" line is a subtle grey note** (mic, 2026-12-23). It read as body text
+  squeezed between "Sign in with a passkey" and the "Or use email and password" divider. Now a light grey
+  box: login-forms' page background (`--color-page-background`) on the white login card, login-forms'
+  field radius (3px), 10px 12px padding, the text the form colour mixed 85% into that grey (WCAG AA:
+  5.0:1, dark mode 5.8:1), still 14px on 20px with "No passkey yet?" in medium weight, 8px under the
+  button and 16px before the divider. Neutral on purpose, so it stays apart from login-branding's yellow
+  "This page has expired" notice. A page without the login-forms theme gets the same light values.
+  No copy change.
+- **A message under the button takes the same box**, 8px under the note: the "cancelled" message (which
+  repeats the hint) as the note itself, a failed attempt in the error colour (6.1:1 on the light grey).
+  `passkey.js` marks a cancelled attempt with `passkey-login__message--note`. The offer's messages are
+  unchanged.
+
 ## 1.17.0 (2026-12-17)
 
 ### Added
