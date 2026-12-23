@@ -40,11 +40,43 @@
 /* Since 1.16.0 (mic, passkey UI review 2026-12-17): the offer's paragraph style (14px on 20px, the form's
    text colour), left aligned, 8px under the button (login-forms' --spacing-field-content); the opening
    question medium weight, the rest regular (PasskeyLoginFormExtension::helpParts()) */
+/* Until 1.17.0:
 .passkey-login__help {
     margin: 8px 0 0;
     margin: var(--spacing-field-content, 8px) 0 0;
     color: inherit;
     color: var(--color-form-text, inherit);
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 20px;
+    text-align: left;
+}
+*/
+/* Since 1.17.1 (mic, 2026-12-23): a subtle note, not body text squeezed between the button and the
+   divider. Still 14px on 20px, left aligned, 8px under the button (login-forms' --spacing-field-content),
+   the opening question medium weight; now in a box:
+   - background: login-forms' page background (--color-page-background), the neutral grey around the
+     login card, so the box reads as a light grey cut-out of the white card; darkmode.css redefines that
+     token, so the box follows dark mode. Neutral on purpose: login-branding's "This page has expired"
+     notice above the form is a yellow tint, and the two must not read alike;
+   - text: the form's text colour mixed 85% into that grey, muted but at WCAG AA (5.0:1 light, 5.8:1
+     dark, measured by tests/browser/specs/sign-in-note.spec.ts). The plain line before it is the
+     fallback for a browser without color-mix();
+   - login-forms' field radius (3px) and 10px 12px padding, border-box so the box keeps the login
+     fields' width (max-width below).
+   Every fallback is login-forms' light value, for a Security page rendered without that theme. */
+.passkey-login__help,
+.passkey-login .passkey-login__message {
+    box-sizing: border-box;
+    margin: 8px 0 0;
+    margin: var(--spacing-field-content, 8px) 0 0;
+    padding: 10px 12px;
+    color: #5e6c82;
+    color: color-mix(in srgb, var(--color-form-text, #43536d) 85%, var(--color-page-background, #f7f8fa));
+    background-color: #f7f8fa;
+    background-color: var(--color-page-background, #f7f8fa);
+    border-radius: 3px;
+    border-radius: var(--border-radius-field, 3px);
     font-size: 14px;
     font-weight: 400;
     line-height: 20px;
@@ -59,6 +91,14 @@
     margin: 0.75rem 0 0;
     color: #b02a37;
     font-size: 0.875rem;
+}
+
+/* In the login block (not on the offer, which uses the same class) a message takes the hint's slot and
+   its note box (rule above), 8px under the hint (1.17.1, mic 2026-12-23). A failed attempt keeps the
+   error colour, at 6.1:1 on the light grey; only the "cancelled" message, which repeats the hint
+   ("No passkey yet? ..."), is the note itself (passkey.js adds --note for a NotAllowedError) */
+.passkey-login .passkey-login__message:not(.passkey-login__message--note) {
+    color: #b02a37;
 }
 
 .passkey-offer .btn-toolbar,
