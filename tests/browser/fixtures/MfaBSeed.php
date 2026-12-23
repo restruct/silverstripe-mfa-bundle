@@ -107,6 +107,8 @@ class MfaBSeed extends DataObject
         'mfab-prompt-10@example.com',
         'mfab-prompt-11@example.com',
         'mfab-prompt-12@example.com',
+        # A failed attempt on the offer, read for its colour only (1.17.2, 2026-12-23): sign-in-note.spec.ts
+        'mfab-prompt-13@example.com',
     ];
 
     public function requireDefaultRecords()
