@@ -127,7 +127,14 @@ async function note(loc: Locator): Promise<Note> {
 function expectNoteLook(n: Note, label: string): void {
     expect(n.backgroundAlpha, `${label}: a background of its own, not transparent`).toBeGreaterThan(0);
     expect(n.background, `${label}: set apart from the card behind it`).not.toEqual(n.behind);
-    expect(Math.max(...n.background) - Math.min(...n.background), `${label}: a neutral grey, not a tint (yellow)`).toBeLessThanOrEqual(16);
+    // Wrong check, replaced before it ever passed: a spread of 16 lets the expired notice's light yellow
+    // tint (243, 240, 230: spread 13) through and fails login-forms' own dark page grey (79, 88, 97:
+    // spread 18), which is the neutral the note is meant to use
+    // expect(Math.max(...n.background) - Math.min(...n.background), `${label}: a neutral grey, not a tint (yellow)`).toBeLessThanOrEqual(16);
+    // Grey or cool grey, never warm: a yellow tint has less blue than red (the expired notice's light
+    // tint 243/240/230, its dark one 81/80/70)
+    expect(n.background[2], `${label}: a neutral grey, not a warm tint (yellow)`).toBeGreaterThanOrEqual(n.background[0]);
+    expect(Math.max(...n.background) - Math.min(...n.background), `${label}: a grey, not a colour`).toBeLessThanOrEqual(24);
     expect(n.radius, `${label}: a small radius`).toBeGreaterThanOrEqual(2);
     expect(n.radius, `${label}: a small radius`).toBeLessThanOrEqual(8);
     for (const p of n.padding) {
