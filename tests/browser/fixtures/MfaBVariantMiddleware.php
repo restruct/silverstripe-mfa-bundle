@@ -13,6 +13,7 @@ use SilverStripe\i18n\i18n;
 use SilverStripe\MFA\Service\EnforcementManager;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\SiteConfig\SiteConfig;
+use SilverStripe\View\SSViewer;
 
 /**
  * BROWSER-TEST FIXTURE ONLY - lets one spec register TOTP with the bundle's TOTPConfigExtension
@@ -22,7 +23,9 @@ use SilverStripe\SiteConfig\SiteConfig;
  * (MFA for every member: the README's opt-in in 1.13, the bundle's default since 1.14), =cmsonly gets
  * requires_admin_access = true back (the README's revert to MFA for CMS users only) and =profileclosed gets upstream's
  * CMSProfileController.required_permission_codes = 'CMS_ACCESS' back (the README's revert), =nonewdevice
- * gets PasskeyLogin.offer_on_new_device = false (offer variant C switched off), for that
+ * gets PasskeyLogin.offer_on_new_device = false (offer variant C switched off), =nologinforms renders the
+ * Security pages without the login-forms theme (EnablerExtension.login_themes set to the site's own themes,
+ * as on a site without login-forms or login-branding: the sign-in note's fallback colours, 1.17.1), for that
  * request only, as if a project had set it in YAML. Registered as a Director middleware by fixtures/_config/variant.yml.
  *
  * A second cookie, mfab-browser-clock=<seconds>, moves the server's clock (DBDatetime::now()) that many
@@ -57,6 +60,12 @@ class MfaBVariantMiddleware implements HTTPMiddleware
         # Offer variant C switched off (PasskeyLogin.offer_on_new_device), offer-new-device.spec.ts
         if ($variant === 'nonewdevice') {
             Config::modify()->set(PasskeyLogin::class, 'offer_on_new_device', false);
+        }
+        # Without the login-forms theme (and so without login-branding's look): the site's own themes, as
+        # a site without either module renders its Security pages (sign-in-note.spec.ts, 1.17.1). By class
+        # name, so the fixture still loads where login-forms is not installed.
+        if ($variant === 'nologinforms') {
+            Config::modify()->set('SilverStripe\\LoginForms\\EnablerExtension', 'login_themes', SSViewer::config()->get('themes'));
         }
         if ($variant === 'profileclosed') {
             Config::modify()->set(CMSProfileController::class, 'required_permission_codes', 'CMS_ACCESS');
